@@ -1002,7 +1002,7 @@ export function createWildlife(scene) {
     let foundSun = false,
       foundHemi = false;
     for (const c of scene.children) {
-      if (c.isDirectionalLight && !foundSun && c.castShadow) {
+      if (c.isDirectionalLight && !foundSun) {
         uniforms.uSunColor.value.copy(c.color).multiplyScalar(clamp(c.intensity * 0.52, 0.45, 1.35));
         foundSun = true;
       } else if (c.isHemisphereLight && !foundHemi) {

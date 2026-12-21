@@ -640,10 +640,8 @@ function buildPlumbingShell() {
     );
   }
 
-  const mat = new T.MeshStandardMaterial({
+  const mat = new T.MeshLambertMaterial({
     vertexColors: true,
-    roughness: 0.52,
-    metalness: 0.42,
     flatShading: true,
   });
 
@@ -825,10 +823,8 @@ function buildValveWheels() {
   k.cyl(IRON, 0.16, 0.16, 0.85, 6, -0.45, 0, 0, 0, 0, PI / 2);
 
   const geo = k.build();
-  const mat = new T.MeshStandardMaterial({
+  const mat = new T.MeshLambertMaterial({
     vertexColors: true,
-    roughness: 0.38,
-    metalness: 0.58,
     flatShading: true,
   });
 
@@ -1093,10 +1089,8 @@ function buildCavernShell() {
   k.cone(0x282154, 4.6, 12.0, 8, 0, 29.0, -78, PI, 0.3, 0);
   k.rock(0x1f2247, 5.2, 3.6, 5.2, 1, 9.7, 0.85, 0, 34.5, -78);
 
-  const mat = new T.MeshStandardMaterial({
+  const mat = new T.MeshLambertMaterial({
     vertexColors: true,
-    roughness: 0.92,
-    metalness: 0.08,
     flatShading: true,
   });
   const mesh = new T.Mesh(k.build(), mat);
@@ -1537,10 +1531,8 @@ function buildMinecartSystem() {
 
   const trackMesh = new T.Mesh(
     k.build(),
-    new T.MeshStandardMaterial({
+    new T.MeshLambertMaterial({
       vertexColors: true,
-      roughness: 0.8,
-      metalness: 0.25,
       flatShading: true,
     }),
   );
@@ -1561,10 +1553,8 @@ function buildMinecartSystem() {
   // Brass front headlamp hood
   ck.cyl(0xd99e42, 0.22, 0.28, 0.26, 8, 0, 1.24, 1.12, PI / 2, 0, 0);
   const cartBodyGeo = ck.build();
-  const cartBodyMat = new T.MeshStandardMaterial({
+  const cartBodyMat = new T.MeshLambertMaterial({
     vertexColors: true,
-    roughness: 0.48,
-    metalness: 0.56,
     flatShading: true,
   });
 
@@ -1780,10 +1770,8 @@ function buildAbyssBridge() {
 
   const mesh = new T.Mesh(
     k.build(),
-    new T.MeshStandardMaterial({
+    new T.MeshLambertMaterial({
       vertexColors: true,
-      roughness: 0.86,
-      metalness: 0.14,
       flatShading: true,
     }),
   );
@@ -1826,9 +1814,7 @@ function buildCrumblingStones() {
 
   const mesh = new T.InstancedMesh(
     g,
-    new T.MeshStandardMaterial({
-      roughness: 0.9,
-      metalness: 0.08,
+    new T.MeshLambertMaterial({
       flatShading: true,
     }),
     specs.length,
@@ -2037,10 +2023,8 @@ function buildAncientRuins() {
 
   const staticMesh = new T.Mesh(
     k.build(),
-    new T.MeshStandardMaterial({
+    new T.MeshLambertMaterial({
       vertexColors: true,
-      roughness: 0.84,
-      metalness: 0.2,
       flatShading: true,
     }),
   );
@@ -2065,10 +2049,8 @@ function buildAncientRuins() {
     }
     return new T.Mesh(
       rk.build(),
-      new T.MeshStandardMaterial({
+      new T.MeshLambertMaterial({
         vertexColors: true,
-        roughness: 0.56,
-        metalness: 0.38,
         emissive: new T.Color(runeHex),
         emissiveIntensity: 0.22,
         flatShading: true,
@@ -2095,10 +2077,8 @@ function buildAncientRuins() {
   mk.box(BRONZE, 2.55, 0.55, 3.45, 0, -3.8, 0);
   mk.box(CYAN_RUNE, 2.48, 4.4, 0.48, 0, 0, 0, 0, 0, 0, () => 1.3);
   const monolithGeo = mk.build();
-  const monolithMat = new T.MeshStandardMaterial({
+  const monolithMat = new T.MeshLambertMaterial({
     vertexColors: true,
-    roughness: 0.72,
-    metalness: 0.28,
     emissive: new T.Color(0x1adbd2),
     emissiveIntensity: 0.16,
     flatShading: true,
@@ -2268,10 +2248,8 @@ function buildWaterfallExit() {
 
   const archMesh = new T.Mesh(
     k.build(),
-    new T.MeshStandardMaterial({
+    new T.MeshLambertMaterial({
       vertexColors: true,
-      roughness: 0.72,
-      metalness: 0.28,
       flatShading: true,
     }),
   );
@@ -2769,10 +2747,10 @@ export function createHollows() {
   const uGroupPos = { value: new T.Vector3() };
   const glowMats = new Set();
   group.traverse((o) => {
-    if (!o.isMesh || !o.material || !o.material.isMeshStandardMaterial || glowMats.has(o.material)) return;
+    if (!o.isMesh || !o.material || !o.material.isMeshLambertMaterial || glowMats.has(o.material)) return;
     glowMats.add(o.material);
     const m = o.material;
-    m.customProgramCacheKey = () => "hollows-local-glow-v1";
+    m.customProgramCacheKey = () => "hollows-local-glow-v2";
     m.onBeforeCompile = (s) => {
       s.uniforms.uGlowTime = uGlowTime;
       s.uniforms.uGroupPos = uGroupPos;

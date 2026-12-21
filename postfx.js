@@ -3,8 +3,13 @@
 // The scene always renders straight to the canvas, so every biome keeps the free
 // native MSAA and one shader variant per material. Bloom is a small overlay that
 // is added on top, and only while something on screen should really glow.
+// Phones never get the overlay or the environment map: reading the canvas back
+// mid-frame stalls tile GPUs, and image lighting costs cube reads on every pixel.
 const DAY_EXPOSURE = 0.88;
 const GLOW_EXPOSURE = 1.06;
+// Brighter on phones, to make up for the missing environment light.
+const COARSE_DAY_EXPOSURE = 1.02;
+const COARSE_GLOW_EXPOSURE = 1.12;
 const DAY_ENV = 0.18;
 const GLOW_ENV = 0.38;
 const DAY_BLOOM = 0.05;
@@ -34,11 +39,8 @@ function detectCoarse() {
   return typeof innerWidth === "number" && innerWidth <= 820;
 }
 
-function computeBloomSize(pxW, pxH, isCoarse) {
-  const k = Math.min(
-    0.25,
-    (isCoarse ? 256 : 384) / Math.max(1, pxW, pxH),
-  );
+function computeBloomSize(pxW, pxH) {
+  const k = Math.min(0.25, 384 / Math.max(1, pxW, pxH));
   return [
     Math.max(1, Math.round(pxW * k)),
     Math.max(1, Math.round(pxH * k)),
@@ -121,7 +123,7 @@ function fullscreenMaterial(uniforms, fragmentShader, extra) {
 
 // Four tiny steps: copy the finished canvas, keep its bright parts at quarter
 // size, blur them across and down, then screen the glow back over the canvas.
-function createBloom(renderer, isCoarse) {
+function createBloom(renderer) {
   const rtOptions = {
     type: T.UnsignedByteType,
     minFilter: T.LinearFilter,
@@ -205,7 +207,7 @@ function createBloom(renderer, isCoarse) {
     frame?.dispose();
     frame = new T.FramebufferTexture(srcW, srcH);
     frame.minFilter = frame.magFilter = T.LinearFilter;
-    const [w, h] = computeBloomSize(srcW, srcH, isCoarse);
+    const [w, h] = computeBloomSize(srcW, srcH);
     rtA.setSize(w, h);
     rtB.setSize(w, h);
     bright.uniforms.src.value = frame;
@@ -253,20 +255,28 @@ function createBloom(renderer, isCoarse) {
   return { render, dispose };
 }
 
-export function createPostFX(renderer, scene, camera, high = true) {
+export function createPostFX(
+  renderer,
+  scene,
+  camera,
+  high = true,
+  isCoarse = detectCoarse(),
+) {
+  const dayExposure = isCoarse ? COARSE_DAY_EXPOSURE : DAY_EXPOSURE;
+  const glowExposure = isCoarse ? COARSE_GLOW_EXPOSURE : GLOW_EXPOSURE;
   renderer.toneMapping = T.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = DAY_EXPOSURE;
+  renderer.toneMappingExposure = dayExposure;
 
-  const isCoarse = detectCoarse();
-  const envRT = createEnvMap(renderer, scene);
+  if (isCoarse) scene.environment = null;
+  const envRT = isCoarse ? null : createEnvMap(renderer, scene);
 
   let bloomFX = null;
   let qualityHigh = Boolean(high);
-  let available = true;
+  let available = !isCoarse;
   let bloomStrength = DAY_BLOOM;
   let bloomThreshold = DAY_THRESHOLD;
   let bloomRadius = DAY_RADIUS;
-  let exposure = DAY_EXPOSURE;
+  let exposure = dayExposure;
   let envIntensity = DAY_ENV;
   let initialized = false;
 
@@ -289,7 +299,7 @@ export function createPostFX(renderer, scene, camera, high = true) {
     const feverVal = Math.max(0, Math.min(1, +fever || 0));
 
     const targetExposure =
-      (DAY_EXPOSURE + (GLOW_EXPOSURE - DAY_EXPOSURE) * glowBiome) *
+      (dayExposure + (glowExposure - dayExposure) * glowBiome) *
       (biomeWeights?.exposure ?? 1);
     const targetEnv = DAY_ENV + (GLOW_ENV - DAY_ENV) * glowBiome;
     const targetStrength = Math.min(
@@ -319,7 +329,7 @@ export function createPostFX(renderer, scene, camera, high = true) {
     bloomRadius += (targetRadius - bloomRadius) * alpha;
 
     renderer.toneMappingExposure = exposure;
-    if ("environmentIntensity" in scene) {
+    if (envRT && "environmentIntensity" in scene) {
       scene.environmentIntensity = envIntensity;
     }
 
@@ -327,7 +337,7 @@ export function createPostFX(renderer, scene, camera, high = true) {
     if (!qualityHigh || !available || bloomStrength < BLOOM_CUTOFF) return;
 
     try {
-      bloomFX ??= createBloom(renderer, isCoarse);
+      bloomFX ??= createBloom(renderer);
       bloomFX.render(
         (bloomStrength - BLOOM_CUTOFF) * BLOOM_GAIN,
         bloomThreshold,
@@ -340,9 +350,6 @@ export function createPostFX(renderer, scene, camera, high = true) {
       bloomFX = null;
     }
   }
-
-  // Keep reference alive for GC safety until page unload.
-  void envRT;
 
   return {
     render,

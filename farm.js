@@ -104,13 +104,13 @@ export function createFarm() {
       const u = "uniform float uT,uD,uCut;uniform vec4 uP;varying vec3 vP;\n" + head;
       s.vertexShader = u + s.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvP=position;" + vert);
       if (frag) s.fragmentShader = u + `float h2(vec2 p){p=fract(p*vec2(123.34,345.45));p+=dot(p,p+34.35);return fract(p.x*p.y);}
-        float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y);}\n` + s.fragmentShader.replace("#include <color_fragment>", `{vec3 c;${frag} diffuseColor.rgb=pow(c,vec3(2.2));}`);
+        float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y);}\n` + s.fragmentShader.replace("#include <color_fragment>", `{vec3 c;${frag} diffuseColor.rgb=c*c;}`);
     };
     return m;
   };
   const mesh = (g, m = solid, parent = group, shadow = false) => { const o = new T.Mesh(g, m); o.castShadow = shadow; o.receiveShadow = true; parent.add(o); return o; };
   const shapeLand = (g, fx, fy) => { const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = fx(p.getX(i)), z = p.getZ(i); p.setXYZ(i, x, fy(x, z), z); } g.computeVertexNormals(); return g; };
-  const landMat = hook("land", "", `float a=abs(vP.x),n=vn(vP.xz*.35),f=vn(vP.xz*9.),r;
+  const landMat = hook("land", "", `float a=abs(vP.x),n=vn(vP.xz*.35),f=.5+.5*sin(vP.x*3.7+vP.z*2.9),r;
     c=mix(vec3(.35,.60,.17),vec3(.58,.76,.25),n)*(.9+.2*f);
     vec2 w=vec2(vP.x+7.*sin(vP.z*.024),vP.z+.22*vP.x)/vec2(33.,40.),id=floor(w),b=abs(fract(w)-.5);r=h2(id+3.7);
     vec3 k=r<.2?vec3(.96,.8,.26):r<.4?vec3(.56,.74,.27):r<.55?vec3(.62,.45,.8):r<.7?vec3(.86,.69,.36):vec3(.4,.62,.24);
@@ -123,7 +123,7 @@ export function createFarm() {
   // Rows are 2.6 m wide. Earth turns dark behind the plough; the return trip sows it.
   const turned = "float turned(vec3 p){float i=floor((p.x-11.)/2.6),k=smoothstep(0.,.9,(uP.y-p.z)*uP.z),d=abs(i-uP.x)<.5?k:step(i*uP.w,uP.x*uP.w);return uP.w>0.?d:1.-d;}\n";
   const soil = mesh(shapeLand(new T.PlaneGeometry(26, 64, 40, 10).rotateX(-PI / 2).translate(24, 0, -40), (x) => x, (x, z) => ground(x, z) + 0.08),
-    hook("soil", "transformed.y+=turned(position)*(.14-.15*cos((position.x-11.)*7.25));", `float k=turned(vP),g=.5-.5*cos((vP.x-11.)*7.25),n=vn(vP.xz*vec2(7.,4.)),f=vn(vP.xz*17.);
+    hook("soil", "transformed.y+=turned(position)*(.14-.15*cos((position.x-11.)*7.25));", `float k=turned(vP),g=.5-.5*cos((vP.x-11.)*7.25),n=vn(vP.xz*vec2(7.,4.)),f=.5+.5*sin(vP.x*3.7+vP.z*2.9);
       c=mix(mix(vec3(.75,.62,.28),vec3(.97,.81,.4),n),mix(vec3(.17,.09,.05),vec3(.47,.28,.17),g*.7+n*.3)*(.75+.5*f),k);`, turned));
   const [staticBg, barnArch] = statics().map((g, i) => mesh(g, solid, group, i === 1));
   const art = document.createElement("canvas"); art.width = 512; art.height = 96;

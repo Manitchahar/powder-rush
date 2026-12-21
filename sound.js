@@ -553,7 +553,7 @@ function safeDisconnect(...nodes) {
 }
 
 export function createSound() {
-  const isMobile =
+  const isCoarse =
     (typeof matchMedia === "function" &&
       (() => {
         try {
@@ -563,10 +563,10 @@ export function createSound() {
         }
       })()) ||
     (typeof innerWidth === "number" && innerWidth <= 820);
-  const VOICE_BUDGET = isMobile ? 28 : 48;
-  const SCHED_INTERVAL_MS = isMobile ? 40 : 30;
-  const SCHED_LOOKAHEAD = isMobile ? 0.14 : 0.12;
-  const MIX_INTERVAL = isMobile ? 0.032 : 0.014;
+  const VOICE_BUDGET = isCoarse ? 20 : 48;
+  const SCHED_INTERVAL_MS = isCoarse ? 50 : 30;
+  const SCHED_LOOKAHEAD = isCoarse ? 0.16 : 0.12;
+  const MIX_INTERVAL = isCoarse ? 0.032 : 0.014;
   let activeVoices = 0;
 
   let ctx = null;
@@ -676,8 +676,8 @@ export function createSound() {
     ctx = new AudioCtx({ latencyHint: "interactive" });
 
     // Reusable noise & IR buffers (allocated once, tighter on mobile)
-    whiteBuf = createWhiteNoiseBuffer(ctx, isMobile ? 1.2 : 1.5);
-    pinkBuf = createPinkNoiseBuffer(ctx, isMobile ? 1.5 : 2.0);
+    whiteBuf = createWhiteNoiseBuffer(ctx, isCoarse ? 1.2 : 1.5);
+    pinkBuf = createPinkNoiseBuffer(ctx, isCoarse ? 1.5 : 2.0);
 
     // Master bus & gentle glue compressor/limiter to avoid clipping
     compressor = ctx.createDynamicsCompressor();
@@ -693,22 +693,32 @@ export function createSound() {
     compressor.connect(masterGain);
     masterGain.connect(ctx.destination);
 
-    // Shared airy reverb send
+    // Shared airy reverb send (lightweight slapback delay on mobile, no FFT ConvolverNode)
     reverbSend = ctx.createGain();
     reverbSend.gain.value = 1;
-    reverbNode = ctx.createConvolver();
-    reverbNode.buffer = createAlpineImpulse(ctx, isMobile ? 0.7 : 1.05);
     reverbGain = ctx.createGain();
-    reverbGain.gain.value = BIOMES[biome].reverbMix;
 
-    const reverbHighpass = ctx.createBiquadFilter();
-    reverbHighpass.type = "highpass";
-    reverbHighpass.frequency.value = 240;
+    if (isCoarse) {
+      reverbNode = ctx.createDelay(0.14);
+      reverbNode.delayTime.value = 0.14;
+      reverbGain.gain.value = 0.16;
+      reverbSend.connect(reverbNode);
+      reverbNode.connect(reverbGain);
+      reverbGain.connect(compressor);
+    } else {
+      reverbNode = ctx.createConvolver();
+      reverbNode.buffer = createAlpineImpulse(ctx, 1.05);
+      reverbGain.gain.value = BIOMES[biome].reverbMix;
 
-    reverbSend.connect(reverbHighpass);
-    reverbHighpass.connect(reverbNode);
-    reverbNode.connect(reverbGain);
-    reverbGain.connect(compressor);
+      const reverbHighpass = ctx.createBiquadFilter();
+      reverbHighpass.type = "highpass";
+      reverbHighpass.frequency.value = 240;
+
+      reverbSend.connect(reverbHighpass);
+      reverbHighpass.connect(reverbNode);
+      reverbNode.connect(reverbGain);
+      reverbGain.connect(compressor);
+    }
 
     // Music bus: musicBus -> musicDuckGain -> musicFilter -> musicGain -> compressor
     musicBus = ctx.createGain();
@@ -2413,7 +2423,7 @@ export function createSound() {
     if (biome !== lastBiome) {
       lastBiome = biome;
       reverbGain.gain.setTargetAtTime(
-        cfg.reverbMix,
+        isCoarse ? 0.16 : cfg.reverbMix,
         now,
         immediate ? 0.01 : 0.25,
       );

@@ -8,7 +8,10 @@ const pi = Math.PI,
   red = 0xf02b20,
   gold = 0xffb011,
   wood = 0x97502b;
-const paint = new T.MeshStandardMaterial({
+const paint = new T.MeshLambertMaterial({
+  vertexColors: true,
+});
+const shiny = new T.MeshStandardMaterial({
   vertexColors: true,
   roughness: 0.74,
 });
@@ -766,11 +769,11 @@ export function prop(type) {
   mesh.castShadow = castTypes.has(type);
   mesh.receiveShadow = !type.startsWith("colossus") && type !== "peak" && type !== "cloud" && type !== "coin" && type !== "flag" && type !== "fence";
   if (type === "coin") {
-    mesh.material = paint.clone();
+    mesh.material = shiny.clone();
     mesh.material.emissive.set(0x924300);
   }
   if (type === "whale") {
-    const wet = paint.clone();
+    const wet = shiny.clone();
     wet.roughness = 0.31;
     wet.customProgramCacheKey = () => "breaching";
     wet.onBeforeCompile = (shader) => {
@@ -794,7 +797,7 @@ export function prop(type) {
   }
   if (type === "kitchen") mesh.castShadow = false;
   if (["gate", "icegate", "crystal"].includes(type)) {
-    mesh.material = paint.clone();
+    mesh.material = shiny.clone();
     mesh.material.emissive.set(type === "gate" ? 0x803208 : 0x103e9e);
   }
   if (/^(basalt|lavarock|boulder|cap|stump|bouncer|puff|arch)/.test(type))

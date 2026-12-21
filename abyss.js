@@ -158,20 +158,16 @@ function createKit() {
     const specs = [
       [
         "faceted",
-        new T.MeshStandardMaterial({
+        new T.MeshLambertMaterial({
           vertexColors: true,
           flatShading: true,
-          roughness: 0.8,
-          metalness: 0.08,
         }),
         "abyss-faceted",
       ],
       [
         "smooth",
-        new T.MeshStandardMaterial({
+        new T.MeshLambertMaterial({
           vertexColors: true,
-          roughness: 0.56,
-          metalness: 0.14,
         }),
         "abyss-smooth",
       ],
@@ -1112,7 +1108,7 @@ function buildShipwreck(kit, group, rng) {
     lidGeo.translate(0, 0.08 * sc, 0.8 * sc);
     const lidMesh = new T.Mesh(
       lidGeo,
-      new T.MeshStandardMaterial({ color: 0x62a9b8, roughness: 0.48, metalness: 0.1 }),
+      new T.MeshLambertMaterial({ color: 0x62a9b8 }),
     );
     lidPivot.add(lidMesh);
     group.add(lidPivot);

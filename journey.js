@@ -22,6 +22,9 @@ const hazards=["barrier","barrier","crystal","buoy","crystal","barrier","barrier
 // Matches the collision radii in main.js.
 const reach={barrier:1.79,buoy:1.23,cactus:1.23,boulder:3.14,stump:3.14};
 const smooth=T.MathUtils.smoothstep;
+// How far ahead a relic is drawn, in metres. It must be less than the 92 m left when
+// advance() prepares the relic system.
+const RELIC_VIEW=80;
 // Which worlds share each light mood.
 const DARK=[2,8,13,18,20,21,22,23],SEA=[3],SKY_WORLDS=[4,5,24],HOME=[1,7,16,17],LAVA=[13],WOODS=[0,10,11],GLOW=[2,18,22],DUSK=[14,15,16,19],HOUSE=[1],HAZE=[7,16,17];
 const scheduleIdle=fn=>{
@@ -64,7 +67,8 @@ function roadMaterial(id,clock){
  const planks=[1,14,18,23,24].includes(id);
  const rut=id===0||id===10||id===11;
  const variant=water?"water":planks?"planks":rut?"rut":"tile";
- const mat=new T.MeshStandardMaterial({color:floors[id],roughness:water?.25:id===12?.32:.72});
+ // The road fills half of a phone screen, so it uses the cheap diffuse shader.
+ const mat=new T.MeshLambertMaterial({color:floors[id]});
  mat.customProgramCacheKey=()=>"journey-"+variant;
  mat.onBeforeCompile=shader=>{
   shader.uniforms.jClock=clock;
@@ -122,7 +126,14 @@ export function createJourney(scene,opts={}){
  const coinPool=createCoinPool();
  const clock={value:0}, pool=new Map(), mats=new Map(), warmed=new Set();
  let legends=null;
- const ensureLegends=()=>legends||(legends=createLegends(root));
+ const legendRoot=new T.Group();root.add(legendRoot);
+ const ensureLegends=()=>legends??=createLegends(legendRoot);
+ // Builds one relic (or the wings / submersible of a flying world) in idle time and
+ // starts its shaders. animate() then sets the real state before the next frame.
+ function primeLegends(item,mode){
+   ensureLegends().update(0,0,0,0,0,-1,0,item,mode);
+   warm?.(legendRoot);
+ }
  const apron=new T.Mesh(new T.PlaneGeometry(12.2,12).rotateX(-Math.PI/2).translate(0,0,6),roadMaterial(0,clock));
  root.add(apron);
  const roadGeo=new T.PlaneGeometry(12.2,chapter,8,52).rotateX(-Math.PI/2).translate(0,0,-chapter/2);
@@ -131,7 +142,6 @@ export function createJourney(scene,opts={}){
  const glassGeo=new T.BoxGeometry(11.92,10,.047),glassMat=new T.MeshStandardMaterial({color:0x9bd6ff,roughness:.13,transparent:true,opacity:.29,depthWrite:false});
  const rings=[0x62f8ff,0xffbb2e].map(color=>new T.MeshStandardMaterial({color,emissive:color,emissiveIntensity:.65}));
  const hoopGeo=new T.TorusGeometry(1.94,.095,7,28);
- const shaft=new T.PointLight(0xffc182,0,15,1.8);root.add(shaft);
  const nextColor=new T.Color();
  const itemScratch={id:0,x:0,y:0,s:0,z:0};
  let seed=0,n=0,kit=-1,powerLeft=0,chain=0;
@@ -308,21 +318,25 @@ export function createJourney(scene,opts={}){
      const active=here, target=here.nextId;
      here.prepped=true;
      scheduleIdle(()=>{if(here===active && !next)prepare(target,true);});
+     const mode=modeFor(target);
+     if(mode)scheduleIdle(()=>{if(here===active)primeLegends(null,mode);});
    }
-   if(!legends && !here.prepLeg && d>48){
+   // Build only this chapter's relic, just before it comes into view.
+   if(!here.prepLeg && here.special && d>12){
      const active=here;
      here.prepLeg=true;
-     scheduleIdle(()=>{if(here===active)ensureLegends();});
+     scheduleIdle(()=>{if(here===active&&here.special)primeLegends({...here.special,z:-RELIC_VIEW},"");});
    }
-   if(behind&&d>13){release(behind);behind=null;}
-   // Attach the already-warmed next world well ahead of the boundary for zero transition hitch.
-   if(d>=120&&!next){
+   // Two full worlds are only in the scene for the 56 m around a boundary.
+   if(behind&&d>4){release(behind);behind=null;}
+   if(d>=156&&!next){
      next=newSet(here.nextId,n+1);
    }
    if(s>=here.base+chapter){
      if(!next)next=newSet(here.nextId,n+1);
      if(here.nextId>=5)lastDetour=here.nextId;
      behind=here;here=next;next=null;n++;chain=0;
+     here.group.scale.y=1;
      return true;
    }
    return false;
@@ -336,26 +350,30 @@ export function createJourney(scene,opts={}){
  }
  function animate(s,t,dt,x,y,menu,size){
    clock.value=t;
-   apron.visible=here.index===0&&s<12&&here.id!==4&&here.id!==22;
+   // Covers the ground behind the sled, where there is no previous world to draw.
+   const start=s-here.base;
+   apron.visible=!behind&&start<12&&here.id!==4&&here.id!==22;
    if(apron.visible){
      apron.material=getRoadMat(here.id);
-     apron.position.z=s;
+     apron.position.z=start;
    }
    for(let leg=0;leg<3;leg++){
      const set=leg===0?behind:leg===1?here:next;
      if(!set)continue;
      const d=s-set.base;
      set.group.position.z=d;
+     // The next world rises out of the ground, so it never pops into an open sky.
+     if(set===next)set.group.scale.y=Math.max(.01,smooth(d+chapter,156,168));
      set.place.update(d,t,dt,x,y);
      drawCoins(set,s,t,menu);
    }
    const item=here.special;
-   if(!legends && !menu && (kit>=0 || here.mode || (item && item.s-s<65 && item.s>s-2))){
-     ensureLegends();
-   }
+   // Only a relic in view is handed over, so nothing else gets built.
+   const near=item&&item.s>s-2&&item.s-s<RELIC_VIEW;
+   if(!menu&&(near||kit>=0||here.mode))ensureLegends();
    if(legends){
      let pass=null;
-     if(item&&item.s>s-2){
+     if(near){
        itemScratch.id=item.id;itemScratch.x=item.x;itemScratch.y=item.y;itemScratch.s=item.s;itemScratch.z=s-item.s;
        pass=itemScratch;
      }
@@ -377,13 +395,12 @@ export function createJourney(scene,opts={}){
    sun.color.set(0xffeed1).lerp(nextColor.set(0x809aff),dark).lerp(nextColor.set(0x80fff4),sea);
    sun.intensity=1.88-.74*dark-.4*home-.6*sea;
    rim.color.set(0xfff2db).lerp(nextColor.set(0x3baeff),sea).lerp(nextColor.set(0xc580ff),dark);
-   rim.intensity=.9+.37*dark;
+   // Extra lift for indoor, dark and sea worlds. A point light here would cost every material.
+   const lift=.35*(home+dark+sea);
+   rim.intensity=.9+.37*dark+lift;
    fill.color.set(0xedf7ff).lerp(nextColor.set(0x92dfff),sea).lerp(nextColor.set(0xc1bdff),dark);
    fill.groundColor.set(0xffbf95).lerp(nextColor.set(0xaccf7c),woods).lerp(nextColor.set(0x165aa4),sea).lerp(nextColor.set(0x512d86),dark);
-   fill.intensity=1.34-.12*dark;
-   shaft.position.set(2*Math.sin(t*.9),4.4,-7);
-   shaft.intensity=home*17+dark*30+sea*18;
-   shaft.color.set(0xffb456).lerp(nextColor.set(0x52eaff),sea+dark);
+   fill.intensity=1.34-.12*dark+.28*home+.35*dark+.25*sea;
  }
  function dispose(){
    release(behind);release(here);release(next);

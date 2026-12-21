@@ -95,7 +95,9 @@ function createRenderer() {
 const renderer = createRenderer();
 // Reading shader logs forces each program to finish before the next one starts.
 renderer.debug.checkShaderErrors = TEST;
-renderer.shadowMap.enabled = true;
+// A shadow map draws the scene twice and filters every pixel. Phones use the
+// contact shadow in effects.js instead.
+renderer.shadowMap.enabled = !isCoarse;
 renderer.shadowMap.type = T.PCFShadowMap;
 const scene = new T.Scene(),
   // 340 m on phones too: 260 m saves no draw calls and cuts holes in tunnel ends.
@@ -107,7 +109,7 @@ scene.fog = new T.FogExp2(0xc5e7ff, 0.0066);
 const sun = new T.DirectionalLight(0xfff2da, 2.28);
 sun.position.set(-11, 15, 6);
 sun.target.position.set(0, 0, -8);
-sun.castShadow = true;
+sun.castShadow = !isCoarse;
 Object.assign(sun.shadow.camera, {
   left: -13,
   right: 13,
@@ -116,11 +118,10 @@ Object.assign(sun.shadow.camera, {
   near: 1,
   far: 48,
 });
-const shadowSize = isCoarse ? 512 : 1024;
-sun.shadow.mapSize.set(shadowSize, shadowSize);
+sun.shadow.mapSize.set(1024, 1024);
 sun.shadow.normalBias = 0.021;
 sun.shadow.bias = -0.00018;
-sun.shadow.radius = isCoarse ? 1 : 2;
+sun.shadow.radius = 2;
 const rim = new T.DirectionalLight(0xc6e9ff, 0.94);
 rim.position.set(3, 4, -6);
 const fill = new T.HemisphereLight(0xe6f1ff, 0xb8ceff, 1.66);
@@ -178,19 +179,20 @@ const rider = createRider(),
   card = createCard(canvas),
   sound = createSound(),
   replay = createReplay(canvas),
-  bloomParam = new URLSearchParams(location.search).get("bloom"),
-  postfx = createPostFX(renderer, scene, camera, bloomParam === "1" || (!TEST && bloomParam !== "0"));
+  query = new URLSearchParams(location.search),
+  bloomParam = query.get("bloom"),
+  postfx = createPostFX(renderer, scene, camera, bloomParam === "1" || (!TEST && bloomParam !== "0"), isCoarse);
 scene.add(rider.group);
 let scale = 1,
   scaleCap = 1,
   scaleHold = 0;
 function resize() {
   camera.aspect = innerWidth / innerHeight;
-  const maxPixels = isCoarse ? 780000 : 1650000;
+  const maxPixels = isCoarse ? 650000 : 1650000;
   const dpr =
     Math.min(
       devicePixelRatio || 1,
-      isCoarse ? 1.35 : 1.5,
+      isCoarse ? 1.25 : 1.5,
       Math.sqrt(maxPixels / Math.max(1, innerWidth * innerHeight)),
     ) * scale;
   renderer.setPixelRatio(dpr);
@@ -1095,7 +1097,8 @@ function step(dt) {
       fx.burst(s,x,h+.4,0x81eaff,42);
       vy=5;
     }
-    if(passed(120)){scaleHold = Math.max(scaleHold, 0.9);}
+    // The next world joins the scene here (see journey.js), so ignore that frame time.
+    if(passed(156)){scaleHold = Math.max(scaleHold, 0.9);}
     const acquired=journey.take(s,x,h);
     if(acquired>=0){
       trackMission("powerup");
@@ -1573,8 +1576,28 @@ function frame(dt) {
 let prev = 0,
   clock = 0,
   frames = 0;
+// ?fps=1 shows a live frame rate. Without it, nothing is created.
+function createFpsBadge() {
+  const badge = document.createElement("div");
+  badge.id = "fps";
+  badge.style.cssText =
+    "position:fixed;left:4px;bottom:4px;z-index:99;padding:2px 6px;border-radius:6px;background:#000a;color:#7dffb0;font:12px/1.3 monospace;pointer-events:none";
+  document.body.append(badge);
+  let mean = 0,
+    wait = 0;
+  return (dt) => {
+    if (dt <= 0 || dt > 0.5) return;
+    mean = mean ? mix(mean, dt, 1 - Math.exp(-dt * 3)) : dt;
+    wait -= dt;
+    if (wait > 0) return;
+    wait = 0.25;
+    badge.textContent = Math.round(1 / mean) + " fps";
+  };
+}
+const showFps = query.get("fps") === "1" ? createFpsBadge() : null;
 function tick(ms) {
   const rawDt = prev ? (ms - prev) * 0.001 : 0.016;
+  showFps?.(rawDt);
   const dt = clamp(rawDt, 0.001, 0.05);
   prev = ms;
   frame(dt);

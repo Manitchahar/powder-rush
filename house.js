@@ -51,8 +51,8 @@ c*=mix(vec3(1.),vec3(.18,.28,.5),smoothstep(193.,207.,d));gl_FragColor=vec4(c,A)
 
 export function createHouse() {
   const group = new T.Group(), rooms = [], movers = [], batches = [];
-  const paint = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, side: T.FrontSide });
-  paint.customProgramCacheKey = () => "house-warm-paint-v1";
+  const paint = new T.MeshLambertMaterial({ vertexColors: true, side: T.FrontSide });
+  paint.customProgramCacheKey = () => "house-warm-paint-v2";
   paint.onBeforeCompile = (s) => { // Warm self-light avoids extra scene lights.
     s.fragmentShader = s.fragmentShader.replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance+=diffuseColor.rgb*vec3(.36,.29,.2);");
   };

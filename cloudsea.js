@@ -307,10 +307,8 @@ function createFarmlandLayer() {
     ),
   ];
   const houseGeo = mergeSafe(houseParts);
-  const houseStdMat = new T.MeshStandardMaterial({
+  const houseStdMat = new T.MeshLambertMaterial({
     vertexColors: true,
-    roughness: 0.9,
-    metalness: 0.0,
     fog: true,
   });
 
@@ -354,10 +352,8 @@ function createFarmlandLayer() {
       c.setHex(y > 0.1 ? 0x458038 : 0x26522b);
     },
   );
-  const treeMat = new T.MeshStandardMaterial({
+  const treeMat = new T.MeshLambertMaterial({
     vertexColors: true,
-    roughness: 0.92,
-    metalness: 0.0,
     fog: true,
   });
   const treeCount = 88;
@@ -555,10 +551,8 @@ function createCloudFloorLayer() {
 // ---------------------------------------------------------------------------
 function createCloudBanksAndTunnel() {
   const puffGeo = buildCloudPuffGeo(1337, 3, 0.5);
-  const puffMat = new T.MeshStandardMaterial({
+  const puffMat = new T.MeshLambertMaterial({
     vertexColors: true,
-    roughness: 0.95,
-    metalness: 0.0,
     emissive: 0x3b4d70,
     emissiveIntensity: 0.14,
   });
@@ -1025,10 +1019,8 @@ function createFloatingIslandsAndWaterfalls() {
   }
 
   const islandGeo = mergeSafe(islandParts);
-  const islandMat = new T.MeshStandardMaterial({
+  const islandMat = new T.MeshLambertMaterial({
     vertexColors: true,
-    roughness: 0.86,
-    metalness: 0.04,
     flatShading: true,
   });
   const islands = new T.Mesh(islandGeo, islandMat);
@@ -1036,10 +1028,8 @@ function createFloatingIslandsAndWaterfalls() {
 
   // Spinning windmill sails (1 InstancedMesh!)
   const sailGeo = buildWindmillSailsGeo();
-  const sailMat = new T.MeshStandardMaterial({
+  const sailMat = new T.MeshLambertMaterial({
     vertexColors: true,
-    roughness: 0.78,
-    metalness: 0.06,
   });
   const windmills = new T.InstancedMesh(sailGeo, sailMat, windmillTransforms.length);
   windmills.frustumCulled = false;
@@ -1423,10 +1413,8 @@ function createFlyingSteamTrain() {
 
   // Billowing animated steam plume trailing from the smokestack (1 InstancedMesh!)
   const steamGeo = new T.IcosahedronGeometry(0.68, 0);
-  const steamMat = new T.MeshStandardMaterial({
+  const steamMat = new T.MeshLambertMaterial({
     color: 0xfffaf2,
-    roughness: 0.95,
-    metalness: 0.0,
     transparent: true,
     opacity: 0.66,
     depthWrite: false,
@@ -1589,10 +1577,8 @@ function createMigratingBirds() {
   const uniforms = {
     uTime: { value: 0 },
   };
-  const mat = new T.MeshStandardMaterial({
+  const mat = new T.MeshLambertMaterial({
     vertexColors: true,
-    roughness: 0.65,
-    metalness: 0.05,
     emissive: 0x3b4d70,
     emissiveIntensity: 0.16,
   });
@@ -1616,7 +1602,7 @@ function createMigratingBirds() {
         `,
       );
   };
-  mat.customProgramCacheKey = () => "cloudsea-birds-v1";
+  mat.customProgramCacheKey = () => "cloudsea-birds-v2";
 
   const birds = new T.InstancedMesh(geo, mat, BIRD_COUNT);
   birds.frustumCulled = false;

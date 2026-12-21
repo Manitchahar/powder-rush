@@ -773,26 +773,58 @@ function createDragon(mats, wings) {
 /* ---------- main ---------- */
 
 export function createLegends(scene) {
-  const glowMap = texture(64, (u, v) => [1, Math.pow(clamp(1 - Math.hypot(u - 0.5, v - 0.5) * 2, 0, 1), 1.7)]),
-    sparkMap = texture(64, (u, v) => {
-      const x = Math.abs(u - 0.5) * 2,
-        y = Math.abs(v - 0.5) * 2,
-        d = Math.hypot(x, y),
-        star = clamp(1 - (Math.sqrt(x) + Math.sqrt(y)) * 0.96, 0, 1) * 4;
-      return [1, clamp(star + Math.pow(clamp(1 - d * 1.9, 0, 1), 1.4), 0, 1) * clamp((1 - d) * 5, 0, 1)];
-    }),
-    scaleMap = texture(64, (u, v) => [scaleShade(u, v), 1], true);
-  scaleMap.anisotropy = 4;
-  const mats = {
-    solid: lit(0.22, 0xffd9b0, 0.35),
-    gold: lit(0.3, 0xfff0a0, 0.6, { roughness: 0.2, metalness: 0.3, side: T.DoubleSide }),
-    gem: lit(0.42, 0xffffff, 0.95, { roughness: 0.08 }),
-    skin: lit(0.34, 0xffc27a, 0.3, { side: T.DoubleSide, transparent: true, opacity: 0.9, roughness: 0.5 }),
-    fin: lit(0.36, 0xa8fff2, 0.55, { side: T.DoubleSide, transparent: true, opacity: 0.78, roughness: 0.22 }),
-    feather: lit(0.3, 0xfff6d0, 0.35, { side: T.DoubleSide, roughness: 0.42 }),
-    scales: lit(0.26, 0xff9a6a, 0.5, { map: scaleMap, roughness: 0.3 }),
-    dark: new T.MeshBasicMaterial({ color: 0x030008 }),
+  const texs = new Set();
+  let glowMap = null,
+    sparkMap = null,
+    scaleMap = null;
+  const getGlowMap = () => {
+    if (!glowMap) {
+      glowMap = texture(64, (u, v) => [1, Math.pow(clamp(1 - Math.hypot(u - 0.5, v - 0.5) * 2, 0, 1), 1.7)]);
+      texs.add(glowMap);
+    }
+    return glowMap;
   };
+  const getSparkMap = () => {
+    if (!sparkMap) {
+      sparkMap = texture(64, (u, v) => {
+        const x = Math.abs(u - 0.5) * 2,
+          y = Math.abs(v - 0.5) * 2,
+          d = Math.hypot(x, y),
+          star = clamp(1 - (Math.sqrt(x) + Math.sqrt(y)) * 0.96, 0, 1) * 4;
+        return [1, clamp(star + Math.pow(clamp(1 - d * 1.9, 0, 1), 1.4), 0, 1) * clamp((1 - d) * 5, 0, 1)];
+      });
+      texs.add(sparkMap);
+    }
+    return sparkMap;
+  };
+  const getScaleMap = () => {
+    if (!scaleMap) {
+      scaleMap = texture(64, (u, v) => [scaleShade(u, v), 1], true);
+      scaleMap.anisotropy = 4;
+      texs.add(scaleMap);
+    }
+    return scaleMap;
+  };
+  const matCache = {};
+  const matFactories = {
+    solid: () => lit(0.22, 0xffd9b0, 0.35),
+    gold: () => lit(0.3, 0xfff0a0, 0.6, { roughness: 0.2, metalness: 0.3, side: T.DoubleSide }),
+    gem: () => lit(0.42, 0xffffff, 0.95, { roughness: 0.08 }),
+    skin: () => lit(0.34, 0xffc27a, 0.3, { side: T.DoubleSide, transparent: true, opacity: 0.9, roughness: 0.5 }),
+    fin: () => lit(0.36, 0xa8fff2, 0.55, { side: T.DoubleSide, transparent: true, opacity: 0.78, roughness: 0.22 }),
+    feather: () => lit(0.3, 0xfff6d0, 0.35, { side: T.DoubleSide, roughness: 0.42 }),
+    scales: () => lit(0.26, 0xff9a6a, 0.5, { map: getScaleMap(), roughness: 0.3 }),
+    dark: () => new T.MeshBasicMaterial({ color: 0x030008 }),
+  };
+  const mats = {};
+  for (const k of Object.keys(matFactories)) {
+    Object.defineProperty(mats, k, {
+      get() {
+        return (matCache[k] ||= matFactories[k]());
+      },
+      enumerable: true,
+    });
+  }
   const mesh = (g, m) => new T.Mesh(g, m),
     swarm = (parts, m, n) => {
       const o = new T.InstancedMesh(bake(parts), m, n);
@@ -802,40 +834,64 @@ export function createLegends(scene) {
     },
     ringMat = (color, opacity) =>
       new T.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }),
-    pale = (hex, k) => new T.Color(hex).lerp(new T.Color(0xffffff), k),
-    dragonWing = membraneWing(0xb5124f, 0xff9a24, 0x7d0d3f, 0xffbe4a, mats.skin, mats.solid),
-    seaWing = membraneWing(0x0869c4, 0x3cf5d8, 0x0a4f8f, 0x9affea, mats.fin, mats.solid),
-    trident = tridentGeo(),
-    crown = crownGeo(),
-    cap = mushroomCap(),
-    disc = discMaterial(),
-    discGeo = new T.RingGeometry(0.4, 1, 20, 1);
+    pale = (hex, k) => new T.Color(hex).lerp(new T.Color(0xffffff), k);
+  let _dragonWing = null,
+    _seaWing = null,
+    _trident = null,
+    _crown = null,
+    _cap = null,
+    _disc = null,
+    _discGeo = null;
+  const getDragonWing = () =>
+    (_dragonWing ||= membraneWing(0xb5124f, 0xff9a24, 0x7d0d3f, 0xffbe4a, mats.skin, mats.solid));
+  const getSeaWing = () =>
+    (_seaWing ||= membraneWing(0x0869c4, 0x3cf5d8, 0x0a4f8f, 0x9affea, mats.fin, mats.solid));
+  const getTrident = () => (_trident ||= tridentGeo());
+  const getCrown = () => (_crown ||= crownGeo());
+  const getCap = () => (_cap ||= mushroomCap());
+  const getDisc = () => (_disc ||= discMaterial());
+  const getDiscGeo = () => (_discGeo ||= new T.RingGeometry(0.4, 1, 20, 1));
 
-  /* ----- transformations ----- */
+  /* ----- transformations (built lazily on first use) ----- */
   const root = new T.Group(),
-    forms = [];
+    forms = new Array(10).fill(null);
   scene.add(root);
-  const form = (update, ...objects) => {
+  const applyShadow = (obj) => {
+    obj.traverse((o) => {
+      // Only solid opaque hero meshes cast shadows; skip transparent membranes, fins, feathers, and tiny swarms.
+      if (
+        o.isMesh &&
+        !o.isInstancedMesh &&
+        ((matCache.solid && o.material === matCache.solid) ||
+          (matCache.scales && o.material === matCache.scales) ||
+          (matCache.dark && o.material === matCache.dark))
+      )
+        o.castShadow = true;
+    });
+  };
+  const makeForm = (update, ...objects) => {
     const group = new T.Group();
     group.add(...objects);
     group.visible = false;
     root.add(group);
-    forms.push({ group, update, k: 0 });
+    applyShadow(group);
+    return { group, update, k: 0 };
   };
 
+  const formBuilders = [
   // 0 Dragon
-  {
-    const dragon = createDragon(mats, dragonWing);
-    form(dragon.update, dragon.group);
-  }
+  () => {
+    const dragon = createDragon(mats, getDragonWing());
+    return makeForm(dragon.update, dragon.group);
+  },
 
   // 1 Golden wings with a halo
-  {
+  () => {
     const w = featherWings(0xfff0c0, 0xffa60a, [0xffffff, 0xffe9a8, 0xfffbe8], mats.feather),
       halo = mesh(bake([part(ring(0.38, 0.045, 48), 0xffc21f), part(ring(0.46, 0.014, 48), 0xffe88a)]), mats.gold);
     w.group.position.set(0, 0.92, 0.42);
     w.group.scale.setScalar(1.12);
-    form(
+    return makeForm(
       (t, v) => {
         w.flap(t * 4.4, 1);
         w.group.rotation.set(-0.12, 0, -v * 0.02);
@@ -845,12 +901,12 @@ export function createLegends(scene) {
       w.group,
       halo,
     );
-  }
+  },
 
   // 2 Sea fins, triple water vortex and a guiding trident
-  {
-    const fins = seaWing([0.55, 0.2, 0.05]),
-      spear = mesh(trident, mats.gem),
+  () => {
+    const fins = getSeaWing()([0.55, 0.2, 0.05]),
+      spear = mesh(getTrident(), mats.gem),
       dorsal = mesh(
         sheet(
           12,
@@ -868,7 +924,7 @@ export function createLegends(scene) {
       ]);
     fins.group.scale.set(0.62, 0.7, 0.78);
     spear.scale.setScalar(0.85);
-    form(
+    return makeForm(
       (t, v) => {
         fins.flap(t * 3.1, 0.75, 0.02);
         dorsal.rotation.y = 0.16 * sin(t * 4.2);
@@ -899,10 +955,10 @@ export function createLegends(scene) {
       dorsal,
       water.mesh,
     );
-  }
+  },
 
   // 3 Clockwork aura
-  {
+  () => {
     const face = new T.Group(),
       hour = mesh(handGeo(1.0, 0.045), mats.gold),
       minute = mesh(handGeo(1.5, 0.032), mats.gold),
@@ -917,7 +973,7 @@ export function createLegends(scene) {
       p.rotation.x = Math.PI / 2;
       p.position.y = 0.05;
     }
-    form(
+    return makeForm(
       (t) => {
         // Second-hand style ticks with a small overshoot
         const n = Math.floor(t * 2),
@@ -942,13 +998,13 @@ export function createLegends(scene) {
       shards,
       ...pulse,
     );
-  }
+  },
 
   // 4 Thunder crown: bolts are re-struck about 16 times a second
-  {
+  () => {
     const BOLTS = 8,
       SEG = 9,
-      top = mesh(crown, mats.gold),
+      top = mesh(getCrown(), mats.gold),
       arcs = ribbons(BOLTS, SEG, (i) => [i % 3 ? 0x7b20ff : 0x0a8cff, 0xffffd8, 0.95]),
       orbs = new T.InstancedMesh(ball, new T.MeshBasicMaterial({ color: 0xffe95a }), 4),
       band = mesh(ring(1.25, 0.03, 72), ringMat(0x8a2bff, 0.75)),
@@ -979,7 +1035,7 @@ export function createLegends(scene) {
         );
       }
     };
-    form(
+    return makeForm(
       (t) => {
         top.position.y = 2.15 + 0.06 * sin(t * 3);
         top.rotation.set(0.08, t * 1.1, 0.05 * sin(t * 2));
@@ -1016,15 +1072,15 @@ export function createLegends(scene) {
       band,
       band2,
     );
-  }
+  },
 
   // 5 Singularity over the rider, gravity rings and infalling rock
-  {
+  () => {
     const hole = new T.Group(),
       core = mesh(ball, mats.dark),
       halo = mesh(ring(0.37, 0.022, 48), new T.MeshBasicMaterial({ color: 0xffd9a0 })),
-      accretion = mesh(discGeo, disc),
-      base = mesh(discGeo, disc),
+      accretion = mesh(getDiscGeo(), getDisc()),
+      base = mesh(getDiscGeo(), getDisc()),
       rings = [0x6a1dff, 0xff5a2a, 0x2a2cff, 0xc02aff].map((c) => mesh(ring(1, 0.026, 80), ringMat(c, 0.7))),
       rocks = swarm(
         [part(new T.DodecahedronGeometry(1), 0x3a2466, NONE, [1, 0.8, 0.9], NONE, 0x9a6cff)],
@@ -1038,7 +1094,7 @@ export function createLegends(scene) {
     base.scale.setScalar(2.1);
     base.rotation.x = -Math.PI / 2;
     base.position.y = 0.05;
-    form(
+    return makeForm(
       (t) => {
         hole.position.y = 2.5 + 0.06 * sin(t * 1.6);
         accretion.rotation.set(-1.2 + 0.12 * sin(t * 0.9), 0.24, 0);
@@ -1065,11 +1121,11 @@ export function createLegends(scene) {
       ...rings,
       rocks,
     );
-  }
+  },
 
   // 6 Mushroom cap with a ring of sprouts
-  {
-    const hat = mesh(cap, mats.solid),
+  () => {
+    const hat = mesh(getCap(), mats.solid),
       sprouts = swarm(
         [
           part(new T.CylinderGeometry(0.06, 0.1, 0.3, 7), 0xffe3b8, [0, 0.15, 0], ONE, NONE, 0xfff6dc),
@@ -1093,7 +1149,7 @@ export function createLegends(scene) {
       w.rotation.x = Math.PI / 2;
       w.position.y = 0.06;
     }
-    form(
+    return makeForm(
       (t, v) => {
         const b = sin(t * 5.4),
           wide = 0.74 * (1 + 0.045 * b);
@@ -1118,10 +1174,10 @@ export function createLegends(scene) {
       sprouts,
       ...waves,
     );
-  }
+  },
 
   // 7 Rainbow comet
-  {
+  () => {
     const trail = ribbons(7, 26, (i, k) => [
         RAINBOW[i],
         pale(RAINBOW[i], 0.6),
@@ -1135,7 +1191,7 @@ export function createLegends(scene) {
     for (let i = 0; i < 7; i++) stars.setColorAt(i, new T.Color(RAINBOW[i]));
     shock.rotation.x = -Math.PI / 2;
     shock.position.set(0, 0.72, 0.15);
-    form(
+    return makeForm(
       (t, v) => {
         for (let i = 0; i < 7; i++) {
           const f = (i - 3) / 3;
@@ -1166,21 +1222,21 @@ export function createLegends(scene) {
       shock,
       stars,
     );
-  }
+  },
 
   // 8 Default sky wings
-  {
+  () => {
     const w = featherWings(0xf4fdff, 0x1c9dff, [0xffffff, 0xcdf1ff, 0xffffff], mats.feather);
     w.group.position.set(0, 0.82, 0.42);
     w.group.scale.setScalar(0.72);
-    form((t, v) => {
+    return makeForm((t, v) => {
       w.flap(t * 3.4, 0.7);
       w.group.rotation.set(-0.1, 0, -v * 0.02);
     }, w.group);
-  }
+  },
 
   // 9 Default submersible around the existing tube
-  {
+  () => {
     const Y = 0xffb21c,
       B = 0x0c8fa8,
       hull = [
@@ -1218,7 +1274,7 @@ export function createLegends(scene) {
         shellMaterial(0x35d6ff, 2.6, 0.75),
       );
     dome.position.y = 0.36;
-    form(
+    return makeForm(
       (t) => {
         props[0].rotation.z = t * 17;
         props[1].rotation.z = -t * 17;
@@ -1229,20 +1285,33 @@ export function createLegends(scene) {
       ...props,
       dome,
     );
-  }
+  },
+  ];
+  const ensureForm = (i) => {
+    if (i < 0 || i >= formBuilders.length) return null;
+    if (!forms[i]) forms[i] = formBuilders[i]();
+    return forms[i];
+  };
 
-  /* ----- one particle cloud shared by every form ----- */
-  const COUNT = 72,
-    dynamic = (size) => new T.BufferAttribute(new Float32Array(COUNT * size), size).setUsage(T.DynamicDrawUsage),
-    dustGeo = new T.BufferGeometry(),
-    dustPos = dynamic(3),
-    dustCol = dynamic(4),
+  /* ----- one particle cloud shared by every form (built lazily) ----- */
+  const COUNT = 72;
+  let dust = null,
+    dustPos = null,
+    dustCol = null,
+    dustSeeds = null,
+    dustTones = null;
+  const ensureDust = () => {
+    if (dust) return dust;
+    const dynamic = (size) => new T.BufferAttribute(new Float32Array(COUNT * size), size).setUsage(T.DynamicDrawUsage),
+      dustGeo = new T.BufferGeometry();
+    dustPos = dynamic(3);
+    dustCol = dynamic(4);
     dust = new T.Points(
       dustGeo,
-      new T.PointsMaterial({ map: sparkMap, size: 0.3, vertexColors: true, transparent: true, depthWrite: false }),
-    ),
-    seeds = Array.from({ length: COUNT }, (_, i) => [rnd(i + 1), rnd(i + 101), rnd(i + 201), rnd(i + 301)]),
-    tones = [
+      new T.PointsMaterial({ map: getSparkMap(), size: 0.3, vertexColors: true, transparent: true, depthWrite: false }),
+    );
+    dustSeeds = Array.from({ length: COUNT }, (_, i) => [rnd(i + 1), rnd(i + 101), rnd(i + 201), rnd(i + 301)]);
+    dustTones = [
       [0xff3a12, 0xffb01a],
       [0xffa800, 0xffe27a],
       [0x00a8e0, 0xa8fff4],
@@ -1254,19 +1323,25 @@ export function createLegends(scene) {
       [0x2aa8ff, 0xffffff],
       [0x18b8e8, 0xe0ffff],
     ].map((l) => l.map((h) => new T.Color(h)));
-  dustGeo.setAttribute("position", dustPos);
-  dustGeo.setAttribute("color", dustCol);
-  dust.frustumCulled = dust.visible = false;
-  root.add(dust);
+    dustGeo.setAttribute("position", dustPos);
+    dustGeo.setAttribute("color", dustCol);
+    dust.frustumCulled = dust.visible = false;
+    root.add(dust);
+    return dust;
+  };
   function updateDust(id, t, k, v) {
-    dust.visible = id >= 0 && k > 0.02;
-    if (!dust.visible) return;
+    if (id < 0 || k <= 0.02) {
+      if (dust) dust.visible = false;
+      return;
+    }
+    ensureDust();
+    dust.visible = true;
     const small = id > 7,
       swirl = id === 3 || id === 4 || id === 5,
       rise = id === 6 || id === 2 || id === 9,
-      list = tones[id];
+      list = dustTones[id];
     for (let i = 0; i < COUNT; i++) {
-      const [a, b, c, d] = seeds[i],
+      const [a, b, c, d] = dustSeeds[i],
         life = (t * (0.45 + 0.5 * d) + a) % 1;
       let px, py, pz;
       if (swirl) {
@@ -1296,24 +1371,25 @@ export function createLegends(scene) {
     dustPos.needsUpdate = dustCol.needsUpdate = true;
   }
 
-  /* ----- pickups ----- */
+  /* ----- pickups (built lazily on first use) ----- */
   const stage = new T.Group(),
     turn = new T.Group(),
-    icons = [];
+    icons = new Array(8).fill(null);
   stage.visible = false;
   stage.add(turn);
   scene.add(stage);
-  const icon = (update, ...objects) => {
+  const makeIcon = (update, ...objects) => {
     const g = new T.Group();
     g.add(...objects);
     g.visible = false;
     turn.add(g);
-    icons.push({ g, update });
+    return { g, update };
   };
   // Flat emblems sway instead of spinning, so they always read from the front.
   const sway = (g, t) => (g.rotation.y = 0.55 * sin(t * 1.5));
 
-  {
+  const iconBuilders = [
+  () => {
     // 0 Dragon egg: overlapping jewel scales, a gold claw nest and small live wings
     const profile = (a) => [sin(a) * 0.56 * (1 - 0.17 * cos(a)), cos(a) * 0.74],
       pts = [];
@@ -1345,12 +1421,12 @@ export function createLegends(scene) {
       );
     }
     parts.push(part(ball, 0xffa51f, [0, -0.82, 0], [0.25, 0.09, 0.25]));
-    const w = dragonWing([1.05, 0.1, 0.2]),
+    const w = getDragonWing()([1.05, 0.1, 0.2]),
       egg = mesh(bake(parts), mats.gem);
     w.group.rotation.x = 1.15;
     w.group.scale.setScalar(0.36);
     w.group.position.set(0, 0.15, 0.08);
-    icon(
+    return makeIcon(
       (g, t) => {
         w.flap(t * 7, 0.8, 0.25);
         egg.rotation.y = t * 0.8;
@@ -1360,8 +1436,8 @@ export function createLegends(scene) {
       egg,
       w.group,
     );
-  }
-  {
+  },
+  () => {
     // 1 Feather: separate barbs on a curved quill
     const parts = [],
       quill = (k) => [0.24 * sin(k * 2.3) - 0.2, -0.95 + k * 1.85, 0];
@@ -1393,15 +1469,15 @@ export function createLegends(scene) {
       part(gemGeo, 0x18d8ff, [jx, jy, 0.03], [0.1, 0.15, 0.08]),
       part(ring(0.09, 0.025, 20), 0xffc42e, quill(0.12), ONE, FLAT),
     );
-    icon((g, t) => {
+    return makeIcon((g, t) => {
       sway(g, t);
       g.rotation.z = -0.28 + 0.1 * sin(t * 2.1);
     }, mesh(bake(parts), mats.gold));
-  }
-  {
+  },
+  () => {
     // 2 Trident with water coils
     const coil = ribbons(2, 40, (i, k) => [i ? 0x00a8c8 : 0x0a6cff, 0xd8ffff, 0.85 * sin(Math.PI * k)]);
-    icon(
+    return makeIcon(
       (g, t) => {
         sway(g, t);
         for (let i = 0; i < 2; i++)
@@ -1413,11 +1489,11 @@ export function createLegends(scene) {
           }
         coil.done();
       },
-      mesh(trident, mats.gem),
+      mesh(getTrident(), mats.gem),
       coil.mesh,
     );
-  }
-  {
+  },
+  () => {
     // 3 Time crystal inside a clock ring
     const cut = (top, bottom) => {
         const g = new T.CylinderGeometry(top, bottom, 0.6, 6).toNonIndexed();
@@ -1436,7 +1512,7 @@ export function createLegends(scene) {
       h1 = mesh(handGeo(0.5, 0.032), mats.gold),
       h2 = mesh(handGeo(0.74, 0.024), mats.gold);
     face.position.z = h1.position.z = h2.position.z = -0.12;
-    icon(
+    return makeIcon(
       (g, t) => {
         sway(g, t);
         gem.rotation.y = t * 1.8;
@@ -1448,13 +1524,13 @@ export function createLegends(scene) {
       h1,
       h2,
     );
-  }
-  {
+  },
+  () => {
     // 4 Crown with a floating storm bolt
-    const c = mesh(crown, mats.gold),
+    const c = mesh(getCrown(), mats.gold),
       bolt = mesh(bake([part(boltShape, 0x7a22ff, NONE, [1.1, 1.05, 1.4], NONE, 0x2fe0ff)]), mats.gem);
     c.position.y = -0.3;
-    icon(
+    return makeIcon(
       (g, t) => {
         c.rotation.set(0.14, t * 0.9, 0);
         bolt.position.y = 0.55 + 0.05 * sin(t * 4);
@@ -1464,16 +1540,16 @@ export function createLegends(scene) {
       c,
       bolt,
     );
-  }
-  {
+  },
+  () => {
     // 5 Black hole
     const core = mesh(ball, mats.dark),
       halo = mesh(ring(0.5, 0.032, 56), new T.MeshBasicMaterial({ color: 0xffd9a0 })),
       halo2 = mesh(ring(0.62, 0.014, 56), ringMat(0x8a35ff, 0.9)),
-      d = mesh(discGeo, disc);
+      d = mesh(getDiscGeo(), getDisc());
     core.scale.setScalar(0.46);
     d.scale.setScalar(1.25);
-    icon(
+    return makeIcon(
       (g, t) => {
         d.rotation.set(-1.12, 0.32 + 0.08 * sin(t), 0);
         halo2.scale.setScalar(1 + 0.05 * sin(t * 5));
@@ -1483,11 +1559,11 @@ export function createLegends(scene) {
       halo2,
       d,
     );
-  }
-  {
+  },
+  () => {
     // 6 Mushroom
     const stemLine = [[0.02, -0.9], [0.36, -0.88], [0.4, -0.72], [0.27, -0.4], [0.22, 0], [0.26, 0.2]],
-      top = mesh(cap, mats.solid),
+      top = mesh(getCap(), mats.solid),
       stem = mesh(
         bake([
           part(new T.LatheGeometry(stemLine.map((p) => new T.Vector2(...p)), 10), 0xffc98a, NONE, ONE, NONE, 0xfff4d8),
@@ -1497,7 +1573,7 @@ export function createLegends(scene) {
         mats.feather,
       );
     top.position.y = 0.3;
-    icon(
+    return makeIcon(
       (g, t) => {
         const b = sin(t * 4.5);
         g.scale.set(1 + 0.035 * b, 1 - 0.05 * b, 1 + 0.035 * b);
@@ -1506,13 +1582,13 @@ export function createLegends(scene) {
       top,
       stem,
     );
-  }
-  {
+  },
+  () => {
     // 7 Comet: faceted star and a sweeping rainbow tail
     const star = mesh(bake([part(starGeo, 0xffa51f, NONE, [0.5, 0.5, 0.6], NONE, 0xfff6a0)]), mats.gem),
       tail = ribbons(7, 22, (i, k) => [RAINBOW[i], pale(RAINBOW[i], 0.45), 0.96 * Math.pow(1 - k, 0.55)]);
     star.position.set(-0.3, -0.38, 0.12);
-    icon(
+    return makeIcon(
       (g, t) => {
         g.rotation.y = 0.35 * sin(t * 1.5);
         star.rotation.set(0, 0.4 * sin(t * 2), t * 1.4);
@@ -1537,32 +1613,47 @@ export function createLegends(scene) {
       tail.mesh,
       star,
     );
-  }
+  },
+  ];
+  const ensureIcon = (i) => {
+    if (i < 0 || i >= iconBuilders.length) return null;
+    if (!icons[i]) icons[i] = iconBuilders[i]();
+    return icons[i];
+  };
 
-  // Shared jewelled aura. The hoops sit low and tilted, clear of the emblem.
-  const aura = new T.Sprite(
-      new T.SpriteMaterial({ map: glowMap, transparent: true, opacity: 0.55, depthWrite: false }),
-    ),
-    hoops = [mesh(ring(1.12, 0.026, 40), ringMat(0xffffff, 0.85)), mesh(ring(1.24, 0.014, 40), ringMat(0xffc42e, 0.9))],
-    beads = swarm([part(gemGeo, 0xffffff, NONE, [0.055, 0.1, 0.055])], mats.gem, 10),
+  // Shared jewelled aura (built lazily when first pickup appears).
+  let aura = null,
+    hoops = null,
+    beads = null,
+    tint = null;
+  const ensureStage = () => {
+    if (aura) return;
+    aura = new T.Sprite(
+      new T.SpriteMaterial({ map: getGlowMap(), transparent: true, opacity: 0.55, depthWrite: false }),
+    );
+    hoops = [mesh(ring(1.12, 0.026, 40), ringMat(0xffffff, 0.85)), mesh(ring(1.24, 0.014, 40), ringMat(0xffc42e, 0.9))];
+    beads = swarm([part(gemGeo, 0xffffff, NONE, [0.055, 0.1, 0.055])], mats.gem, 10);
     tint = new T.Color();
-  aura.renderOrder = -1;
-  hoops[0].position.y = hoops[1].position.y = -0.62;
-  for (let i = 0; i < 10; i++) beads.setColorAt(i, tint.set(0xffffff));
-  stage.add(aura, ...hoops, beads);
-
-  root.traverse((o) => {
-    // Only solid opaque hero meshes cast shadows; skip transparent membranes, fins, feathers, and tiny swarms.
-    if (o.isMesh && !o.isInstancedMesh && (o.material === mats.solid || o.material === mats.scales || o.material === mats.dark)) o.castShadow = true;
-  });
+    aura.renderOrder = -1;
+    hoops[0].position.y = hoops[1].position.y = -0.62;
+    for (let i = 0; i < 10; i++) beads.setColorAt(i, tint.set(0xffffff));
+    stage.add(aura, ...hoops, beads);
+  };
 
   let shown = -1;
   function updateItem(item, t) {
     const id = item ? item.id : -1;
-    stage.visible = !!icons[id];
-    if (!stage.visible) return;
+    if (id < 0 || id >= iconBuilders.length) {
+      stage.visible = false;
+      return;
+    }
+    ensureStage();
+    const ic = ensureIcon(id);
+    // Warm up the matching legendary rig lazily when its pickup appears.
+    ensureForm(id);
+    stage.visible = true;
     if (id !== shown) {
-      icons.forEach(({ g }, i) => (g.visible = i === id));
+      for (let i = 0; i < icons.length; i++) if (icons[i]) icons[i].g.visible = i === id;
       aura.material.color.set(AURA[id]);
       hoops[0].material.color.set(AURA[id]);
       for (let i = 0; i < 10; i++)
@@ -1572,7 +1663,7 @@ export function createLegends(scene) {
     }
     stage.position.set(item.x, item.y, item.z);
     turn.position.y = 0.09 * sin(t * 2.4);
-    icons[id].update(icons[id].g, t);
+    ic.update(ic.g, t);
     aura.material.opacity = 0.5 + 0.12 * sin(t * 3.7);
     aura.scale.setScalar(3.2 + 0.25 * sin(t * 2.9));
     hoops[0].rotation.set(Math.PI / 2 + 0.2 * sin(t * 1.2), 0.2 * cos(t * 1.2), 0);
@@ -1598,14 +1689,18 @@ export function createLegends(scene) {
         lastX = x;
       }
       root.position.set(x, y, 0);
-      disc.uniforms.uT.value = t;
+      if (_disc) _disc.uniforms.uT.value = t;
       const active = id >= 0 && id < 8 ? id : mode === "sky" ? 8 : mode === "sea" ? 9 : -1;
-      if (active >= 0) dustId = active;
+      if (active >= 0) {
+        ensureForm(active);
+        dustId = active;
+      }
       // Gentle warning pulse during the last fifth
       const warn = active < 8 && life < 0.2 ? 1 - 0.07 * (0.5 + 0.5 * sin(t * 16)) : 1;
       for (let i = 0; i < forms.length; i++) {
-        const f = forms[i],
-          on = i === active;
+        const f = forms[i];
+        if (!f) continue;
+        const on = i === active;
         f.k += ((on ? 1 : 0) - f.k) * (1 - Math.exp(-dt * (on ? 6.5 : 11)));
         f.group.visible = f.k > 0.015;
         if (!f.group.visible) continue;
@@ -1614,36 +1709,41 @@ export function createLegends(scene) {
         f.group.rotation.z = -lean * (i === 0 ? 0.026 : 0.012);
         f.update(t, lean);
       }
-      updateDust(dustId, t, dustId < 0 ? 0 : forms[dustId].k, lean);
+      updateDust(dustId, t, dustId < 0 || !forms[dustId] ? 0 : forms[dustId].k, lean);
       updateItem(item, t);
     },
     reset() {
       lean = 0;
       lastX = null;
       dustId = -1;
+      shown = -1;
       for (const f of forms) {
+        if (!f) continue;
         f.k = 0;
         f.group.visible = false;
       }
-      dust.visible = stage.visible = false;
+      if (dust) dust.visible = false;
+      stage.visible = false;
     },
     dispose() {
       const shared = new Set([ball, gemGeo, cone, box]);
-      const geos = new Set(), matsList = new Set(), texs = new Set([glowMap, sparkMap, scaleMap]);
+      const geos = new Set(),
+        matsList = new Set(Object.values(matCache)),
+        texsAll = new Set(texs);
       for (const top of [root, stage]) {
         scene.remove(top);
         top.traverse((o) => {
           if (o.geometry && !shared.has(o.geometry)) geos.add(o.geometry);
           if (o.material) {
-            for (const m of (Array.isArray(o.material) ? o.material : [o.material])) {
+            for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
               if (!m) continue;
               matsList.add(m);
-              if (m.map?.isTexture) texs.add(m.map);
+              if (m.map?.isTexture) texsAll.add(m.map);
             }
           }
         });
       }
-      for (const tx of texs) tx.dispose();
+      for (const tx of texsAll) tx.dispose();
       for (const m of matsList) m.dispose();
       for (const g of geos) g.dispose();
     },

@@ -67,10 +67,10 @@ export function effects(scene) {
   const shadowDot = makeShadowSprite();
 
   const blob = new T.Mesh(
-    new T.PlaneGeometry(2.3, 2.1),
+    new T.PlaneGeometry(isCoarse ? 2.5 : 2.3, isCoarse ? 2.35 : 2.1),
     new T.MeshBasicMaterial({
       map: shadowDot,
-      color: 0x162f6b,
+      color: isCoarse ? 0x0d1b3d : 0x162f6b,
       transparent: true,
       depthWrite: false,
     }),
@@ -570,7 +570,12 @@ export function effects(scene) {
 
     blob.position.set(x, floor + 0.039, 0);
     blob.rotation.set(-Math.PI / 2 + slope(s, x), 0, tilt(s, x), "ZXY");
-    blob.material.opacity = 0.42 / (1 + h * 0.72);
+    if (isCoarse) {
+      blob.material.opacity = 0.48 / (1 + h * 0.82);
+      blob.scale.setScalar(1 + (h > 0 ? Math.min(h, 4) * 0.06 : 0));
+    } else {
+      blob.material.opacity = 0.42 / (1 + h * 0.72);
+    }
 
     if (snow.visible) {
       const feverSpeed = 1 + Math.min(1, feverVal) * 0.3;
