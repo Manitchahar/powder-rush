@@ -1,0 +1,21 @@
+﻿{
+  "name": "powder-rush",
+  "version": "1.0.0",
+  "description": "An endless alpine sled game",
+  "scripts": {
+    "test": "node check-terrain.mjs && node build.mjs --test && node smoke.mjs && node tour.mjs && node ride-check.mjs && node collection-test.mjs",
+    "build": "node build.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "type": "module",
+  "dependencies": {
+    "@fontsource/lilita-one": "^5.3.1",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "playwright": "^1.66.1",
+    "prettier": "^3.10.3"
+  }
+}

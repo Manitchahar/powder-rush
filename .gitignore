@@ -1,0 +1,22 @@
+# Dependencies & tooling caches
+node_modules/
+.wrangler/
+
+# Backups, staging, QA & generated media
+backup-*/
+qa/
+preview/
+publish/
+test.html
+*.mp4
+*.pcm
+*.zip
+short-*
+ride.jpg
+portrait.jpg
+shots.jpg
+
+# OS / editor artifacts
+.DS_Store
+Thumbs.db
+*.log
