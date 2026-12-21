@@ -165,10 +165,10 @@ function createKit(disposer, rng) {
     box(b, c, w, h, d, x, y, z, rx = 0, ry = 0, rz = 0, topC = null) {
       return push(b, new T.BoxGeometry(w, h, d), c, topC, x, y, z, rx, ry, rz);
     },
-    cyl(b, c, rt, rb, h, x, y, z, seg = 8, rx = 0, ry = 0, rz = 0, topC = null) {
+    cyl(b, c, rt, rb, h, x, y, z, seg = 6, rx = 0, ry = 0, rz = 0, topC = null) {
       return push(
         b,
-        new T.CylinderGeometry(rt, rb, h, seg > 6 ? max(5, Math.round(seg * 0.68)) : seg),
+        new T.CylinderGeometry(rt, rb, h, seg > 5 ? max(4, Math.round(seg * 0.45)) : seg),
         c,
         topC,
         x,
@@ -179,13 +179,13 @@ function createKit(disposer, rng) {
         rz,
       );
     },
-    cone(b, c, r, h, x, y, z, seg = 7, rx = 0, ry = 0, rz = 0, topC = null) {
-      return push(b, new T.ConeGeometry(r, h, seg > 5 ? max(4, Math.round(seg * 0.7)) : seg), c, topC, x, y, z, rx, ry, rz);
+    cone(b, c, r, h, x, y, z, seg = 5, rx = 0, ry = 0, rz = 0, topC = null) {
+      return push(b, new T.ConeGeometry(r, h, seg > 5 ? max(4, Math.round(seg * 0.45)) : seg), c, topC, x, y, z, rx, ry, rz);
     },
     gem(b, c, sx, sy, sz, x, y, z, detail = 0, rx = 0, ry = 0, rz = 0, topC = null, jitter = 0) {
       return push(
         b,
-        new T.IcosahedronGeometry(1, detail > 0 && Math.max(sx, sy, sz) < 6 ? detail - 1 : detail).scale(sx, sy, sz),
+        new T.IcosahedronGeometry(1, 0).scale(sx, sy, sz),
         c,
         topC,
         x,
@@ -197,10 +197,10 @@ function createKit(disposer, rng) {
         jitter,
       );
     },
-    ring(b, c, r, tube, x, y, z, rx = 0, ry = 0, rz = 0, arc = TAU, seg = 16, rSeg = 6) {
+    ring(b, c, r, tube, x, y, z, rx = 0, ry = 0, rz = 0, arc = TAU, seg = 10, rSeg = 4) {
       return push(
         b,
-        new T.TorusGeometry(r, tube, max(4, rSeg - 1), seg > 10 ? max(8, Math.round(seg * 0.65)) : seg, arc),
+        new T.TorusGeometry(r, tube, max(3, min(rSeg, 4)), seg > 8 ? max(6, Math.round(seg * 0.45)) : seg, arc),
         c,
         null,
         x,
@@ -211,13 +211,13 @@ function createKit(disposer, rng) {
         rz,
       );
     },
-    limb(b, c, r0, r1, ax, ay, az, bx, by, bz, seg = 7, topC = null) {
+    limb(b, c, r0, r1, ax, ay, az, bx, by, bz, seg = 5, topC = null) {
       vA.set(ax, ay, az);
       vB.set(bx, by, bz);
       vDir.subVectors(vB, vA);
       const len = vDir.length();
       if (len < 0.001) return null;
-      const g = prepGeo(new T.CylinderGeometry(r1, r0, len, seg > 5 ? max(5, Math.round(seg * 0.72)) : seg), c, topC);
+      const g = prepGeo(new T.CylinderGeometry(r1, r0, len, seg > 5 ? max(4, Math.round(seg * 0.46)) : seg), c, topC);
       q.setFromUnitVectors(vUp, vDir.normalize());
       g.applyQuaternion(q);
       g.translate((ax + bx) * 0.5, (ay + by) * 0.5, (az + bz) * 0.5);

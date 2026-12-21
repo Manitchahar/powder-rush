@@ -10,7 +10,19 @@ export const titles = [
 export const allNames=[...names,...titles];
 export const groups=["Impossible Journey","City escapes","Wild frontiers","Wonderlands","Beyond Earth","Classic slopes"];
 export const sections=[7,12,17,22,27,0];
-export const powers=["Dragon Egg","Golden Feather","Sea Trident","Time Crystal","Thunder Crown","Black Hole","Giant Mushroom","Rainbow Comet"];
+// Relic order is fixed: journey.js and legends.js use these indexes.
+// fly: smashes at any height. reach: extra smash half-width. ahead: smash distance in front.
+// pull: magnet half-width and length. double: coins count twice. surge: extra speed.
+export const relics=[
+ {name:"DRAGON RIDE",perk:"SMASH & FLY",smash:"DRAGON SMASH!",color:0xff6a1f,fly:true,reach:3.9,ahead:5,magnet:true,surge:2.5},
+ {name:"GOLDEN WINGS",perk:"FLY & 2× COINS",color:0xffcf3d,magnet:true,double:true},
+ {name:"TRIDENT SHIELD",perk:"INVINCIBLE",smash:"TIDAL SMASH!",color:0x3fe9ff,fly:true,magnet:true,shield:true},
+ {name:"TIME CRYSTAL",perk:"SLOW-MO + SHIELD",color:0x9fe0ff,shield:true,double:true},
+ {name:"THUNDER CROWN",perk:"LIGHTNING SMASH",smash:"THUNDER SMASH!",color:0xffee52,magnet:true,surge:2},
+ {name:"VOID ORB",perk:"MEGA MAGNET",smash:"VOID SMASH!",color:0xa04dff,magnet:true,pull:[11,12]},
+ {name:"GIANT MODE",perk:"CRUSH ALL",smash:"GIANT CRUSH!",color:0xff7a52,reach:2.6},
+ {name:"COMET RUSH",perk:"TURBO SMASH",smash:"COMET SMASH!",color:0xff6be0,magnet:true,surge:4}
+];
 export const modeFor=id=>id===3?"sea":[4,20,22].includes(id)?"sky":"";
 // Each rhythm lists [distance, safe line x, kind]: 0 turn, 1 hazard, 2 hazard with a ramp over it.
 // Swings stay below 0.25 m sideways per metre, so steering alone works at 32 m/s.

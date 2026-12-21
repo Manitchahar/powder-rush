@@ -24,6 +24,17 @@ function detectMobile() {
   return typeof innerWidth === "number" && innerWidth <= 820;
 }
 
+function detectRecOptIn() {
+  try {
+    if (typeof location !== "undefined" && location.search) {
+      return new URLSearchParams(location.search).get("rec") === "1";
+    }
+  } catch {
+    // Ignore URL parse errors.
+  }
+  return false;
+}
+
 function pickMime() {
   if (typeof MediaRecorder === "undefined") return "";
   if (typeof MediaRecorder.isTypeSupported !== "function") return "";
@@ -56,6 +67,7 @@ export function createReplay(canvas) {
     typeof canvas.captureStream === "function" &&
     typeof MediaRecorder !== "undefined";
   const isMobile = detectMobile();
+  let enabled = !isMobile || detectRecOptIn();
   const captureFps = isMobile ? 15 : 24;
   const bitrate = isMobile ? 900000 : 1800000;
   const segmentMs = isMobile ? 10000 : 7500;
@@ -201,8 +213,20 @@ export function createReplay(canvas) {
     return true;
   }
 
+  function setEnabled(v) {
+    enabled = !!v;
+    if (!enabled && (recording || recorder || rotatingPromise)) {
+      stop();
+    }
+    return enabled;
+  }
+
+  function isEnabled() {
+    return enabled;
+  }
+
   function start() {
-    if (!supported || recording) return;
+    if (!supported || !enabled || recording) return;
     reset();
     activeMime = preferredMime;
     try {
@@ -320,5 +344,8 @@ export function createReplay(canvas) {
     hasClip,
     download,
     reset,
+    setEnabled,
+    isEnabled,
+    supported,
   };
 }

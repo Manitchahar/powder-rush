@@ -3,6 +3,7 @@ import { createVillage } from "./village.js";
 import { glacial } from "./sky.js";
 import { prop } from "./props.js";
 import { createLandmarks } from "./landmarks.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import {
   size,
   span,
@@ -165,8 +166,12 @@ function ground(start, kind) {
       ...Array.from({ length: 19 }, (_, i) => i - 9),
     );
   const n = xs.length;
-  for (let j = 0; j <= size; j++) {
-    let s = start + j;
+  const rows = [];
+  for (let j = 0; j <= size; j += 2) rows.push(j);
+  const rCount = rows.length;
+  for (let r = 0; r < rCount; r++) {
+    let j = rows[r],
+      s = start + j;
     for (let i = 0; i < n; i++) {
       let x = xs[i],
         a = Math.abs(x),
@@ -245,8 +250,8 @@ function ground(start, kind) {
       }
       colors.push(...color.toArray());
       uv.push(x / 9, (j + (start % 2704)) / 13);
-      let k = j * n + i;
-      if (j < size && i < n - 1)
+      let k = r * n + i;
+      if (r < rCount - 1 && i < n - 1)
         indices.push(k, k + 1, k + n, k + 1, k + 1 + n, k + n);
     }
   }
@@ -263,11 +268,12 @@ function ground(start, kind) {
   // This keeps the sun's reflection continuous at tile boundaries.
   const normal = g.attributes.normal;
   const up = new T.Vector3();
-  for (const j of [0, size]) {
+  for (const r of [0, rCount - 1]) {
+    const j = rows[r];
     const d = start + j;
     const heading = road(d + 0.5) - road(d - 0.5);
     for (let i = 1; i < n - 1; i++) {
-      const k = j * n + i;
+      const k = r * n + i;
       const x = pts[k * 3] - road(d);
       if ((kind === 0 || kind === 3) && Math.abs(x) > edge(d) + 0.8) continue;
       const across = bank(d, x + 0.5) - bank(d, x - 0.5);
@@ -324,7 +330,8 @@ export function createWorld(scene, sky) {
       grow = (d) => edge(start + d) - 4.52,
       open = wide(start + 13),
       things = [],
-      moves = [];
+      moves = [],
+      staticKeep = new Set();
     let randSeed = (i + 652) * 12713 + (i > 2 ? seed : 0);
     function rand() {
       randSeed = (Math.imul(randSeed, 1664525) + 1013904223) >>> 0;
@@ -567,6 +574,8 @@ export function createWorld(scene, sky) {
             1.65,
           );
           const c = put(prop("crystal"), x, 0, d, rand(), 2);
+          staticKeep.add(shard);
+          staticKeep.add(c);
           const base = grade(start + d) + rand() * 16 - 9;
           moves.push((t) => {
             shard.position.y = base + 1.7 * Math.sin(t * 0.54 + i);
@@ -595,6 +604,7 @@ export function createWorld(scene, sky) {
           yaw(start + 4),
           1.27 * Math.max(1, edge(start + 4) / 10.2),
         );
+        staticKeep.add(gate);
         for (let j = 0; j < 8; j++) {
           const orb = new T.Sprite(flame[kind === 1 ? 0 : 1]);
           orb.position.set(
@@ -620,6 +630,7 @@ export function createWorld(scene, sky) {
           0,
           section === 2 ? 1.52 : 1.23,
         );
+        staticKeep.add(whale);
         const droplets = new T.InstancedMesh(spritz, spray, 182),
           matrix = new T.Matrix4();
         droplets.frustumCulled = false;
@@ -672,7 +683,7 @@ export function createWorld(scene, sky) {
               1.18,
             );
         } else {
-          if (!nearBridge(side === 1 ? 17 : 12)) {
+          if (!nearBridge(side === 1 ? 17 : 12) && (i === 0 || (i % 2 === 0 && (side === 1 ? (i % 4 === 0) : (i % 4 !== 0))))) {
             const house = put(
               village.chalet(variant),
               side * ((i === 0 ? 15 : 13 + rand() * 6) + grow(14)),
@@ -689,8 +700,8 @@ export function createWorld(scene, sky) {
               new T.Vector3(...flues[variant]).applyMatrix4(house.matrix),
             );
           }
-          for (let k = 0; k < 4; k++) {
-            const d = k * 6.5 + rand() * 3;
+          for (let k = 0; k < 3; k++) {
+            const d = k * 8.2 + rand() * 3;
             if ((i === 0 && k === 2) || nearBridge(d)) continue;
             const tree = put(
               village.fir((variant + k) % 4),
@@ -698,14 +709,11 @@ export function createWorld(scene, sky) {
               -0.25,
               d,
               rand() * 6,
-              0.54 + rand() * 0.74,
+              0.58 + rand() * 0.72,
             );
-            const proxy = prop("pine");
-            proxy.position.copy(tree.position);
-            proxy.scale.copy(tree.scale);
-            group.add(proxy);
-            proxy.castShadow = false;
-            firs.push([tree, proxy]);
+            tree.traverse((o) => {
+              if (o.isMesh) o.castShadow = false;
+            });
           }
           for (let k = 0; k < 2; k++)
             if (!nearBridge(k * 8.4))
@@ -759,16 +767,17 @@ export function createWorld(scene, sky) {
         );
       }
     }
-    if (i % 4 === 1 && kind === 0) {
+    if (i % 5 === 1 && kind === 0) {
       const wire = new T.Mesh(plain, cable);
       const h = 13;
       put(wire, 0, h, 5);
       wire.scale.set(130, 0.058, 0.058);
       wire.rotation.z = 0.135;
-      for (let j = 0; j < 3; j++) {
+      for (let j = 0; j < 2; j++) {
         const car = put(village.gondola(), 0, h - 4, 5, -0.27);
+        staticKeep.add(car);
         moves.push((t) => {
-          const x = ((t * 2.6 + j * 36 + 72) % 108) - 54;
+          const x = ((t * 2.6 + j * 54 + 72) % 108) - 54;
           car.position.x = wire.position.x + x;
           car.position.y = wire.position.y + x * 0.136 - 4;
           car.rotation.z = 0.038 * Math.sin(t * 1.4 + j);
@@ -777,6 +786,7 @@ export function createWorld(scene, sky) {
     }
     if (i % 5 === 2 && (kind === 0 || kind === 3)) {
       const b = put(balloon.clone(), i % 2 ? -20 : 28, 16, 8, 0, 1.85);
+      staticKeep.add(b);
       moves.push(
         (t) => (b.position.y = grade(start + 8) + 16 + Math.sin(t * 0.62 + i)),
       );
@@ -917,14 +927,77 @@ export function createWorld(scene, sky) {
         }
       }
     }
+    const merged = [];
+    // Merge static scenery meshes sharing material & shadow flags into single draw calls per tile
+    function batchStatic(container, skipSet) {
+      container.updateMatrixWorld(true);
+      const inv = container.matrixWorld.clone().invert();
+      const buckets = new Map();
+      const candidates = [...container.children];
+      for (const child of candidates) {
+        if (skipSet.has(child) || child.isSprite || child.isInstancedMesh) continue;
+        if (child.children.some((c) => c.isSprite)) continue;
+        child.traverse((o) => {
+          if (!o.isMesh || !o.geometry || o.isInstancedMesh || Array.isArray(o.material)) return;
+          if (!o.geometry.attributes.color) return;
+          const key = `${o.material.uuid}|${o.castShadow ? 1 : 0}|${o.receiveShadow ? 1 : 0}`;
+          let b = buckets.get(key);
+          if (!b) {
+            b = { mat: o.material, cast: o.castShadow, recv: o.receiveShadow, items: [] };
+            buckets.set(key, b);
+          }
+          b.items.push(o);
+        });
+      }
+      const touched = new Set();
+      for (const b of buckets.values()) {
+        if (b.items.length < 2) continue;
+        const geos = [];
+        for (const o of b.items) {
+          const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+          if (g.attributes.uv) g.deleteAttribute("uv");
+          const m = inv.clone().multiply(o.matrixWorld);
+          g.applyMatrix4(m);
+          if (!g.attributes.normal) g.computeVertexNormals();
+          for (const attr of Object.keys(g.attributes)) {
+            if (attr !== "position" && attr !== "normal" && attr !== "color") g.deleteAttribute(attr);
+          }
+          geos.push(g);
+        }
+        const mg = mergeGeometries(geos, false);
+        for (const g of geos) g.dispose();
+        if (!mg) continue;
+        const mesh = new T.Mesh(mg, b.mat);
+        mesh.castShadow = b.cast;
+        mesh.receiveShadow = b.recv;
+        container.add(mesh);
+        merged.push(mg);
+        for (const o of b.items) {
+          if (o.parent) {
+            if (o.parent !== container) touched.add(o.parent);
+            o.parent.remove(o);
+          }
+        }
+      }
+      for (const grp of touched) {
+        if (grp.children.length === 0 && grp.parent) grp.parent.remove(grp);
+      }
+    }
+    const skipGroup = new Set([floor, close, ...staticKeep, ...things.map((e) => e.o)]);
+    if (room) skipGroup.add(room);
+    for (const e of things) if (e.palm) skipGroup.add(e.palm);
+    batchStatic(group, skipGroup);
+    const skipClose = new Set([...staticKeep, ...things.map((e) => e.o)]);
+    batchStatic(close, skipClose);
     scene.add(group);
-    return { group, close, things, moves, floor, start, room, firs, chimneys };
+    return { group, close, things, moves, floor, start, room, firs, chimneys, merged };
   }
   function dispose(tile) {
     scene.remove(tile.group);
     // The per-tile splash and lava instances own GPU buffers. Their geometries are shared.
     for (const child of tile.group.children)
       if (child.isInstancedMesh) child.dispose();
+    if (tile.merged) for (const g of tile.merged) g.dispose();
     tile.floor.geometry.dispose();
     tile.room?.geometry.dispose();
   }

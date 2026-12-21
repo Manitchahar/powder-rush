@@ -59,8 +59,9 @@ const rushCoreHex = 0xdffbff;
 
 export function effects(scene) {
   const isCoarse =
-    typeof matchMedia === "function" &&
-    matchMedia("(pointer: coarse)").matches;
+    (typeof matchMedia === "function" &&
+      matchMedia("(pointer: coarse)").matches) ||
+    (typeof innerWidth === "number" && innerWidth <= 820);
 
   const glowDot = makeGlowSprite();
   const shadowDot = makeShadowSprite();
@@ -76,7 +77,8 @@ export function effects(scene) {
   );
   scene.add(blob);
 
-  const flakeCount = isCoarse ? 720 : 1100;
+  const flakeCount = isCoarse ? 280 : 1100;
+  const flakeSizeScale = isCoarse ? 1.32 : 1.0;
   const geo = new T.BufferGeometry(),
     flakes = new Float32Array(flakeCount * 3);
   for (let i = 0; i < flakes.length; i += 3) {
@@ -87,7 +89,7 @@ export function effects(scene) {
   geo.setAttribute("position", new T.BufferAttribute(flakes, 3));
   const snowMat = new T.PointsMaterial({
     map: glowDot,
-    size: 0.14,
+    size: 0.14 * flakeSizeScale,
     opacity: 0.88,
     transparent: true,
     depthWrite: false,
@@ -96,7 +98,7 @@ export function effects(scene) {
   scene.add(snow);
 
   // Pre-allocated particle pool (zero per-frame JS allocations).
-  const count = 360;
+  const count = isCoarse ? 220 : 320;
   const ps = new Array(count);
   for (let i = 0; i < count; i++) {
     ps[i] = {
@@ -203,12 +205,12 @@ export function effects(scene) {
     polygonOffset: true,
     polygonOffsetFactor: -2,
     vertexColors: true,
-    side: T.DoubleSide,
+    side: T.FrontSide,
     forceSinglePass: true,
   });
 
   // Fixed ring buffer for the carve / wake ribbon (zero per-frame allocs).
-  const MAX_TRAIL = 84;
+  const MAX_TRAIL = isCoarse ? 48 : 84;
   const trail = new Array(MAX_TRAIL);
   for (let i = 0; i < MAX_TRAIL; i++) trail[i] = { s: 0, x: 0, broken: true };
   let trailHead = 0;
@@ -234,7 +236,7 @@ export function effects(scene) {
   let last = -1;
 
   // Pre-allocated pool for smashed ice/glass shards.
-  const SHARD_COUNT = 140;
+  const SHARD_COUNT = isCoarse ? 80 : 140;
   const glass = new Array(SHARD_COUNT);
   for (let i = 0; i < SHARD_COUNT; i++) {
     glass[i] = { x: 0, y: 0, s: 0, vx: 0, vy: 0, vz: 0 };
@@ -287,7 +289,8 @@ export function effects(scene) {
       void main(){
         vLocal=position;
         vec4 mv=modelViewMatrix*vec4(position,1.);
-        vRim=pow(1.-max(dot(normalize(-mv.xyz),normalize(normalMatrix*normal)),0.),1.9);
+        float f=1.-max(dot(normalize(-mv.xyz),normalize(normalMatrix*normal)),0.);
+        vRim=f*f;
         gl_Position=projectionMatrix*mv;
       }`,
     fragmentShader: `varying float vRim; varying vec3 vLocal;
@@ -299,8 +302,8 @@ export function effects(scene) {
         gl_FragColor=vec4(mix(rushCol,feverCol,warmth)*swirl,vRim*power);
       }`,
   });
-  haloMat.customProgramCacheKey = () => "fx-halo-v2";
-  const halo = new T.Mesh(new T.SphereGeometry(1.16, 24, 14), haloMat);
+  haloMat.customProgramCacheKey = () => "fx-halo-v3";
+  const halo = new T.Mesh(new T.SphereGeometry(1.16, 18, 12), haloMat);
   halo.visible = false;
   scene.add(halo);
 
@@ -315,7 +318,8 @@ export function effects(scene) {
       void main(){
         vLocal=position;
         vec4 mv=modelViewMatrix*vec4(position,1.0);
-        vRim=pow(1.0-max(dot(normalize(-mv.xyz),normalize(normalMatrix*normal)),0.0),1.8);
+        float f=1.0-max(dot(normalize(-mv.xyz),normalize(normalMatrix*normal)),0.0);
+        vRim=f*f;
         gl_Position=projectionMatrix*mv;
       }`,
     fragmentShader: `uniform float uTime; varying float vRim; varying vec3 vLocal;
@@ -328,9 +332,9 @@ export function effects(scene) {
         gl_FragColor=vec4(col,alpha);
       }`,
   });
-  shieldShellMat.customProgramCacheKey = () => "fx-shield-v2";
+  shieldShellMat.customProgramCacheKey = () => "fx-shield-v3";
   shieldBubble.add(
-    new T.Mesh(new T.SphereGeometry(1.28, 22, 14), shieldShellMat),
+    new T.Mesh(new T.SphereGeometry(1.28, 18, 12), shieldShellMat),
   );
   const shieldRingMat = new T.MeshBasicMaterial({
     color: 0x8efaff,
@@ -341,11 +345,11 @@ export function effects(scene) {
     toneMapped: false,
   });
   const shieldOrbitA = new T.Mesh(
-    new T.TorusGeometry(1.34, 0.03, 6, 28),
+    new T.TorusGeometry(1.34, 0.03, 6, 22),
     shieldRingMat,
   );
   const shieldOrbitB = new T.Mesh(
-    new T.TorusGeometry(1.34, 0.025, 6, 28),
+    new T.TorusGeometry(1.34, 0.025, 6, 22),
     shieldRingMat,
   );
   shieldOrbitB.rotation.x = Math.PI * 0.5;
@@ -394,7 +398,7 @@ export function effects(scene) {
     transparent: true,
     blending: T.AdditiveBlending,
     depthWrite: false,
-    side: T.DoubleSide,
+    side: T.FrontSide,
     vertexShader: `varying vec2 vUv;
       void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
     fragmentShader: `uniform float uTime, uOpacity; varying vec2 vUv;
@@ -429,6 +433,8 @@ export function effects(scene) {
   let fxTime = 0;
   let magSparkAccum = 0;
   let prevGlowBlend = false;
+  let prevInstCount = 0;
+  let prevTriCount = 0;
 
   function update(dt, s, x, h, speed, rush, extra) {
     fxTime += dt;
@@ -462,6 +468,7 @@ export function effects(scene) {
     }
     snowMat.size =
       (k > 4 ? 0.22 : k === 4 ? 0.18 : 0.135) *
+      flakeSizeScale *
       (1 + Math.min(1, feverVal) * 0.24);
     snowMat.opacity = k >= 4 ? 0.94 : 0.85;
 
@@ -565,20 +572,22 @@ export function effects(scene) {
     blob.rotation.set(-Math.PI / 2 + slope(s, x), 0, tilt(s, x), "ZXY");
     blob.material.opacity = 0.42 / (1 + h * 0.72);
 
-    const feverSpeed = 1 + Math.min(1, feverVal) * 0.3;
-    const zStep = dt * (speed * feverSpeed + 0.42);
-    const xStep = dt * 0.55;
-    const yStep = dt * drop;
-    for (let i = 0; i < flakes.length; i += 3) {
-      flakes[i] += xStep;
-      flakes[i + 1] += yStep;
-      flakes[i + 2] += zStep;
-      if (flakes[i + 1] < -4) flakes[i + 1] += 19;
-      if (flakes[i + 1] > 15) flakes[i + 1] -= 19;
-      if (flakes[i + 2] > 7) flakes[i + 2] -= 42;
-      if (flakes[i] > 21) flakes[i] -= 42;
+    if (snow.visible) {
+      const feverSpeed = 1 + Math.min(1, feverVal) * 0.3;
+      const zStep = dt * (speed * feverSpeed + 0.42);
+      const xStep = dt * 0.55;
+      const yStep = dt * drop;
+      for (let i = 0; i < flakes.length; i += 3) {
+        flakes[i] += xStep;
+        flakes[i + 1] += yStep;
+        flakes[i + 2] += zStep;
+        if (flakes[i + 1] < -4) flakes[i + 1] += 19;
+        if (flakes[i + 1] > 15) flakes[i + 1] -= 19;
+        if (flakes[i + 2] > 7) flakes[i + 2] -= 42;
+        if (flakes[i] > 21) flakes[i] -= 42;
+      }
+      geo.attributes.position.needsUpdate = true;
     }
-    geo.attributes.position.needsUpdate = true;
 
     if (h < 0.08 && speed && dt) spray(s, x, 0.12, Math.ceil(dt * 106));
 
@@ -607,7 +616,10 @@ export function effects(scene) {
       max = i + 1;
     }
     inst.count = max;
-    inst.instanceMatrix.needsUpdate = true;
+    if (max > 0 || prevInstCount > 0) {
+      inst.instanceMatrix.needsUpdate = true;
+      prevInstCount = max;
+    }
     if (colorDirty && inst.instanceColor) {
       inst.instanceColor.needsUpdate = true;
       colorDirty = false;
@@ -684,7 +696,10 @@ export function effects(scene) {
       emitted++;
     }
     strip.setDrawRange(0, triCount);
-    positions.needsUpdate = shades.needsUpdate = triangles.needsUpdate = true;
+    if (triCount > 0 || prevTriCount > 0) {
+      positions.needsUpdate = shades.needsUpdate = triangles.needsUpdate = true;
+      prevTriCount = triCount;
+    }
   }
 
   return {
@@ -701,6 +716,8 @@ export function effects(scene) {
       cursor = 0;
       last = -1;
       magSparkAccum = 0;
+      prevInstCount = 0;
+      prevTriCount = 0;
       inst.count = 0;
       strip.setDrawRange(0, 0);
       halo.visible = false;

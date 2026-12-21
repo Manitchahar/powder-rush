@@ -486,8 +486,8 @@ function makeRoundedExtrude(
     bevelEnabled: bevelSize > 0,
     bevelSize,
     bevelThickness,
-    bevelSegments: bevelSize > 0 ? 2 : 0,
-    curveSegments,
+    bevelSegments: bevelSize > 0 ? 1 : 0,
+    curveSegments: 1,
   });
   g.translate(0, 0, -depth * 0.5);
   return g;
@@ -496,9 +496,9 @@ function makeRoundedExtrude(
 /** Pillowed curved snow slab sitting on a roof slope, base near y=0, puffing up. */
 function makeSnowBlanket(w, thickness, d, seed = 1, lipCurl = 0.14) {
   const rng = mulberry32(seed);
-  const segX = 10;
-  const segZ = 8;
-  const g = new THREE.BoxGeometry(w, thickness, d, segX, 2, segZ);
+  const segX = 2;
+  const segZ = 2;
+  const g = new THREE.BoxGeometry(w, thickness, d, segX, 1, segZ);
   const pos = g.attributes.position;
   const hw = w * 0.5;
   const hd = d * 0.5;
@@ -614,8 +614,9 @@ function addAlpineRoof(buckets, cfg) {
 
     // Exposed dark timber rafter tails along eaves
     const rLen = 0.52;
-    for (let i = 0; i < rafterCount; i++) {
-      const tz = cz - depthZ * 0.44 + (i / (rafterCount - 1)) * (depthZ * 0.88);
+    const rc = Math.min(rafterCount, 3);
+    for (let i = 0; i < rc; i++) {
+      const tz = cz - depthZ * 0.4 + (i / Math.max(1, rc - 1)) * (depthZ * 0.8);
       const rMat = makeMatrix(
         cx + side * (halfX - 0.18),
         eaveY - 0.02,
@@ -650,18 +651,18 @@ function addAlpineRoof(buckets, cfg) {
       { aoStrength: 0.12 },
     );
 
-    // Hanging translucent icicles along both eaves
+    // Hanging frosted icicles merged into matte (eliminates transparent ice draw call)
     if (addIcicles) {
-      const count = Math.round(depthZ * 2.1 * icicleDensity);
+      const count = Math.max(3, Math.round(depthZ * 0.65 * icicleDensity));
       for (let i = 0; i < count; i++) {
-        if (rng() < 0.22) continue;
+        if (rng() < 0.15) continue;
         const tz =
           cz -
-          depthZ * 0.47 +
-          (i / Math.max(1, count - 1)) * (depthZ * 0.94) +
+          depthZ * 0.45 +
+          (i / Math.max(1, count - 1)) * (depthZ * 0.9) +
           (rng() - 0.5) * 0.18;
-        const ilen = 0.24 + rng() * 0.56;
-        const irad = 0.032 + rng() * 0.036;
+        const ilen = 0.26 + rng() * 0.52;
+        const irad = 0.036 + rng() * 0.034;
         const ix = cx + side * (halfX + 0.08 + (rng() - 0.5) * 0.04);
         const iy = eaveY - 0.12 - ilen * 0.46;
         const iMat = makeMatrix(
@@ -673,8 +674,8 @@ function addAlpineRoof(buckets, cfg) {
           (rng() - 0.5) * 0.08,
         );
         pushPart(
-          buckets.ice,
-          new THREE.ConeGeometry(irad, ilen, 5),
+          buckets.matte,
+          new THREE.ConeGeometry(irad, ilen, 4),
           varyHex("#d6f1ff", 0.06, rng),
           iMat,
           {
@@ -691,8 +692,8 @@ function addAlpineRoof(buckets, cfg) {
     snowDepth * 0.48,
     snowDepth * 0.48,
     depthZ + 0.34,
-    8,
-    6,
+    5,
+    2,
   );
   ridgeGeo.rotateX(Math.PI * 0.5);
   const rpos = ridgeGeo.attributes.position;
@@ -747,17 +748,17 @@ function addAlpineRoof(buckets, cfg) {
     if (end === 1 || hasCrossGable) {
       pushPart(
         buckets.matte,
-        new THREE.ConeGeometry(0.11, 0.52, 6),
+        new THREE.ConeGeometry(0.11, 0.52, 4),
         trimColor,
         makeMatrix(cx, ridgeY + 0.34, ez),
         { aoStrength: 0.06 },
       );
       pushPart(
         buckets.matte,
-        new THREE.SphereGeometry(0.1, 7, 6),
+        new THREE.OctahedronGeometry(0.1, 0),
         "#d9a441",
         makeMatrix(cx, ridgeY + 0.62, ez),
-        { smooth: true, aoStrength: 0.02 },
+        { aoStrength: 0.02 },
       );
     }
   }
@@ -790,13 +791,13 @@ function addChaletWindow(buckets, cfg) {
   if (isCircle) {
     // Cozy rose/attic round gable window
     const rad = w * 0.48;
-    const outer = new THREE.CylinderGeometry(rad + 0.1, rad + 0.1, 0.14, 14);
+    const outer = new THREE.CylinderGeometry(rad + 0.1, rad + 0.1, 0.14, 8);
     outer.rotateX(Math.PI * 0.5);
     pushPart(buckets.matte, outer, frameColor, place(0, 0, 0.05), {
       aoStrength: 0.1,
     });
 
-    const glass = new THREE.CylinderGeometry(rad - 0.02, rad - 0.02, 0.08, 14);
+    const glass = new THREE.CylinderGeometry(rad - 0.02, rad - 0.02, 0.08, 8);
     glass.rotateX(Math.PI * 0.5);
     pushPart(buckets.glow, glass, "#ffd27a", place(0, 0, 0.08), {
       bottomColor: "#ffae42",
@@ -890,15 +891,12 @@ function addChaletWindow(buckets, cfg) {
     { aoStrength: 0.08 },
   );
   if (hasSnowSill) {
-    const cap = new THREE.SphereGeometry(1, 7, 5);
     pushPart(
       buckets.matte,
-      cap,
+      new THREE.BoxGeometry(w * 1.12, 0.12, 0.2),
       "#ffffff",
-      place(0, h * 0.5 + 0.2, 0.12).multiply(
-        makeMatrix(0, 0, 0, 0, 0, 0, w * 0.58, 0.095, 0.13),
-      ),
-      { smooth: true, snowMode: true, aoStrength: 0.0 },
+      place(0, h * 0.5 + 0.19, 0.11),
+      { snowMode: true, aoStrength: 0.0 },
     );
   }
 
@@ -942,35 +940,24 @@ function addChaletWindow(buckets, cfg) {
       place(0, py, 0.18),
       { aoStrength: 0.12 },
     );
-    const sprigs = 5;
+    const sprigs = 3;
     for (let i = 0; i < sprigs; i++) {
-      const sx = -w * 0.42 + (i / (sprigs - 1)) * w * 0.84;
+      const sx = -w * 0.34 + (i / (sprigs - 1)) * w * 0.68;
       pushPart(
         buckets.matte,
-        new THREE.SphereGeometry(0.13 + rng() * 0.04, 6, 5),
+        new THREE.OctahedronGeometry(0.15 + rng() * 0.03, 0),
         varyHex("#2c5c3e", 0.06, rng),
-        place(sx, py + 0.15, 0.2 + (rng() - 0.5) * 0.04),
-        { smooth: true, aoStrength: 0.1 },
+        place(sx, py + 0.14, 0.2),
+        { aoStrength: 0.1 },
       );
-      if (i % 2 === 1) {
-        pushPart(
-          buckets.matte,
-          new THREE.SphereGeometry(0.04, 5, 4),
-          "#d8322c",
-          place(sx + 0.03, py + 0.2, 0.3),
-          { smooth: true, aoStrength: 0.04 },
-        );
-      }
     }
     // Snow tuft resting on planter edge
     pushPart(
       buckets.matte,
-      new THREE.SphereGeometry(1, 6, 4),
+      new THREE.BoxGeometry(w * 0.96, 0.1, 0.2),
       "#ffffff",
-      place(0, py + 0.21, 0.22).multiply(
-        makeMatrix(0, 0, 0, 0, 0, 0, w * 0.48, 0.07, 0.12),
-      ),
-      { smooth: true, snowMode: true, aoStrength: 0.0 },
+      place(0, py + 0.21, 0.22),
+      { snowMode: true, aoStrength: 0.0 },
     );
   }
 }
@@ -1065,7 +1052,7 @@ function addChimney(
   );
 
   // Thick cozy snow pillow settled on chimney ledge
-  const snowRing = new THREE.TorusGeometry(w * 0.42, 0.16, 6, 12);
+  const snowRing = new THREE.TorusGeometry(w * 0.42, 0.16, 4, 8);
   snowRing.rotateX(Math.PI * 0.5);
   pushPart(
     buckets.matte,
@@ -1122,7 +1109,7 @@ function addStonePlinth(buckets, w, h, d, stoneColor, seed = 42) {
     const rz = 0.55 + rng() * 0.4;
     pushPart(
       buckets.matte,
-      new THREE.SphereGeometry(1, 7, 5),
+      new THREE.OctahedronGeometry(0.95, 0),
       "#ffffff",
       makeMatrix(
         side * (w * 0.5 + 0.26),
@@ -1210,7 +1197,7 @@ function addBalcony(buckets, x, y, z, width, depth, woodColor, seed = 55) {
   }
 
   // Plump snow cap on top of front balcony rail
-  const snowRail = new THREE.SphereGeometry(1, 8, 5);
+  const snowRail = new THREE.OctahedronGeometry(0.95, 0);
   pushPart(
     buckets.matte,
     snowRail,
@@ -1221,7 +1208,7 @@ function addBalcony(buckets, x, y, z, width, depth, woodColor, seed = 55) {
   // Subtle snow mound sitting on balcony deck
   pushPart(
     buckets.matte,
-    new THREE.SphereGeometry(1, 8, 5),
+    new THREE.OctahedronGeometry(0.95, 0),
     "#ffffff",
     makeMatrix(
       x - width * 0.25,
@@ -1528,7 +1515,7 @@ function addFrontDoor(
     );
     pushPart(
       buckets.matte,
-      new THREE.SphereGeometry(0.055, 6, 5),
+      new THREE.OctahedronGeometry(0.06, 0),
       "#e4b343",
       makeMatrix(x + dw * 0.32, y + dh * 0.44, z + 0.15),
       {
@@ -2768,8 +2755,8 @@ function makeFirTierGeometry(
   skewZ = 0,
 ) {
   const rng = mulberry32(seed);
-  const segR = lobes * 4;
-  const segH = 4;
+  const segR = Math.max(6, lobes);
+  const segH = 1;
   const g = new THREE.CylinderGeometry(
     radius * 0.12,
     radius,
@@ -2825,8 +2812,8 @@ function makeFirSnowCapGeometry(
   skewZ = 0,
 ) {
   const rng = mulberry32(seed);
-  const segR = lobes * 4;
-  const segH = 4;
+  const segR = Math.max(6, lobes);
+  const segH = 1;
   const g = new THREE.CylinderGeometry(
     radius * 0.08,
     radius * 0.96,
@@ -2876,7 +2863,7 @@ function buildFirVariant(variantIdx, materials) {
   const profiles = [
     // Classic majestic balanced spruce
     {
-      tiers: 6,
+      tiers: 4,
       height: 6.0,
       baseR: 1.78,
       startY: 1.18,
@@ -2889,7 +2876,7 @@ function buildFirVariant(variantIdx, materials) {
     },
     // Tall slender wind-swept slope fir
     {
-      tiers: 7,
+      tiers: 4,
       height: 6.18,
       baseR: 1.62,
       startY: 1.08,
@@ -2902,7 +2889,7 @@ function buildFirVariant(variantIdx, materials) {
     },
     // Plump wide storybook pine with extra heavy snow pillows
     {
-      tiers: 5,
+      tiers: 3,
       height: 5.78,
       baseR: 1.88,
       startY: 1.12,
@@ -2915,7 +2902,7 @@ function buildFirVariant(variantIdx, materials) {
     },
     // Slightly quirky frosted highland fir
     {
-      tiers: 6,
+      tiers: 4,
       height: 6.22,
       baseR: 1.72,
       startY: 1.15,
@@ -2931,7 +2918,7 @@ function buildFirVariant(variantIdx, materials) {
 
   // Grounded flared cinnamon-bark trunk with subtle roots mound
   const trunkH = p.height * 0.42;
-  const trunkGeo = new THREE.CylinderGeometry(0.18, 0.34, trunkH, 7, 2);
+  const trunkGeo = new THREE.CylinderGeometry(0.18, 0.34, trunkH, 5, 1);
   pushPart(bucket, trunkGeo, "#5c3b28", makeMatrix(0, trunkH * 0.5, 0), {
     bottomColor: "#3f2618",
     topColor: "#6d4732",
@@ -2939,14 +2926,13 @@ function buildFirVariant(variantIdx, materials) {
   });
 
   // Soft snow collar mound hugging base of trunk at y = 0
-  const mound = new THREE.SphereGeometry(0.56, 8, 5);
+  const mound = new THREE.OctahedronGeometry(0.54, 0);
   pushPart(
     bucket,
     mound,
     "#ffffff",
-    makeMatrix(0, 0.08, 0, 0, 0, 0, 1.15, 0.38, 1.08),
+    makeMatrix(0, 0.08, 0, 0, 0, 0, 1.15, 0.36, 1.08),
     {
-      smooth: true,
       snowMode: true,
       aoStrength: 0.0,
     },
@@ -3022,7 +3008,7 @@ function buildFirVariant(variantIdx, materials) {
   // Charming plump snow tuft perched on very peak of tree
   pushPart(
     bucket,
-    new THREE.SphereGeometry(0.18, 7, 5),
+    new THREE.OctahedronGeometry(0.2, 0),
     "#ffffff",
     makeMatrix(
       p.leanX * 1.05,
@@ -3035,7 +3021,7 @@ function buildFirVariant(variantIdx, materials) {
       0.85,
       1.0,
     ),
-    { smooth: true, snowMode: true, aoStrength: 0.0 },
+    { snowMode: true, aoStrength: 0.0 },
   );
 
   const firTargets = [
@@ -3066,8 +3052,8 @@ function buildFirVariant(variantIdx, materials) {
 
 function buildGondola(materials) {
   const paint = createPartBucket();
-  const metal = createPartBucket();
-  const glass = createPartBucket();
+  const metal = paint;
+  const glass = paint;
 
   const redMain = "#d62828";
   const redDeep = "#a91b22";
@@ -3291,10 +3277,10 @@ function buildGondola(materials) {
   for (const sx of [-0.58, 0.58]) {
     pushPart(
       paint,
-      new THREE.SphereGeometry(1, 9, 6),
+      new THREE.OctahedronGeometry(0.95, 0),
       "#ffffff",
       makeMatrix(sx, 2.3, 0, 0, 0, 0, 0.5, 0.1, 0.62),
-      { smooth: true, snowMode: true, aoStrength: 0.0 },
+      { snowMode: true, aoStrength: 0.0 },
     );
   }
 
@@ -3310,14 +3296,14 @@ function buildGondola(materials) {
   // 7. Heavy bolted steel roof mounting collar (y = 2.28..2.50)
   pushPart(
     metal,
-    new THREE.CylinderGeometry(0.36, 0.46, 0.16, 12),
+    new THREE.CylinderGeometry(0.36, 0.46, 0.16, 6),
     steelDark,
     makeMatrix(0, 2.34, 0),
     { smooth: true, aoStrength: 0.08 },
   );
   pushPart(
     metal,
-    new THREE.CylinderGeometry(0.22, 0.28, 0.22, 10),
+    new THREE.CylinderGeometry(0.22, 0.28, 0.22, 6),
     steelLight,
     makeMatrix(0, 2.48, 0),
     { smooth: true, aoStrength: 0.06 },
@@ -3330,13 +3316,13 @@ function buildGondola(materials) {
     new THREE.Vector3(0.0, 3.3, -0.22),
     new THREE.Vector3(0.0, 3.64, 0.0),
   ]);
-  const armGeo = new THREE.TubeGeometry(hangerCurve, 18, 0.088, 10, false);
+  const armGeo = new THREE.TubeGeometry(hangerCurve, 6, 0.088, 5, false);
   pushPart(metal, armGeo, steelLight, null, { smooth: true, aoStrength: 0.06 });
 
   // Secondary gusset damper strut for mechanical authenticity
   pushPart(
     metal,
-    new THREE.CylinderGeometry(0.045, 0.045, 0.62, 8),
+    new THREE.CylinderGeometry(0.045, 0.045, 0.62, 5),
     steelDark,
     makeMatrix(0, 2.94, 0.04, 0.36, 0, 0),
     { smooth: true, aoStrength: 0.06 },
@@ -3344,7 +3330,7 @@ function buildGondola(materials) {
   // Pivot collar housing near upper arm
   pushPart(
     metal,
-    new THREE.CylinderGeometry(0.11, 0.11, 0.22, 10),
+    new THREE.CylinderGeometry(0.11, 0.11, 0.22, 6),
     steelDark,
     makeMatrix(0, 3.64, 0, 0, 0, Math.PI * 0.5),
     {
@@ -3370,13 +3356,13 @@ function buildGondola(materials) {
   );
   // Twin pulley sheaves / wheels flanking the top cable grip
   for (const sx of [-0.28, 0.28]) {
-    const wheel = new THREE.CylinderGeometry(0.145, 0.145, 0.075, 14);
+    const wheel = new THREE.CylinderGeometry(0.145, 0.145, 0.075, 7);
     wheel.rotateX(Math.PI * 0.5);
     pushPart(metal, wheel, steelLight, makeMatrix(sx, 3.855, 0), {
       smooth: true,
       aoStrength: 0.04,
     });
-    const hub = new THREE.CylinderGeometry(0.06, 0.06, 0.1, 10);
+    const hub = new THREE.CylinderGeometry(0.06, 0.06, 0.1, 5);
     hub.rotateX(Math.PI * 0.5);
     pushPart(metal, hub, steelDark, makeMatrix(sx, 3.855, 0), {
       smooth: true,
@@ -3394,25 +3380,11 @@ function buildGondola(materials) {
 
   return groundAndBuild([
     {
-      name: "gondola_paint",
+      name: "gondola_merged",
       bucket: paint,
       material: materials.paint,
-      castShadow: true,
-      receiveShadow: true,
-    },
-    {
-      name: "gondola_metal",
-      bucket: metal,
-      material: materials.metal,
-      castShadow: true,
-      receiveShadow: true,
-    },
-    {
-      name: "gondola_glass",
-      bucket: glass,
-      material: materials.glass,
       castShadow: false,
-      receiveShadow: true,
+      receiveShadow: false,
     },
   ]);
 }

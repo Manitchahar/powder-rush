@@ -29,7 +29,7 @@ const hash = (n) => {
   const v = sin(n * 127.1 + 11.7) * 43758.5453;
   return v - floor(v);
 };
-const CAST = 56,
+const CAST = 14,
   AHEAD = 4;
 
 /* ---------- toy material ---------- */
@@ -382,11 +382,11 @@ function deform(geo, fn) {
   geo.computeVertexNormals();
   return geo;
 }
-const ball = (a = 12, b = 9) => new T.SphereGeometry(1, a, b),
-  tube = (r, h, n = 10, top = r) => new T.CylinderGeometry(top, r, h, n),
-  hoop = (R, r, n = 24, m = 7, arc = TAU) =>
-    new T.TorusGeometry(R, r, m, n, arc),
-  dome = (part, n = 20) => new T.SphereGeometry(1, n, 8, 0, TAU, 0, PI * part);
+const ball = (a = 8, b = 6) => new T.SphereGeometry(1, Math.min(a, 7), Math.min(b, 5)),
+  tube = (r, h, n = 7, top = r) => new T.CylinderGeometry(top, r, h, Math.min(n, 8)),
+  hoop = (R, r, n = 12, m = 4, arc = TAU) =>
+    new T.TorusGeometry(R, r, Math.min(m, 4), Math.min(n, 10), arc),
+  dome = (part, n = 8) => new T.SphereGeometry(1, Math.min(n, 8), 4, 0, TAU, 0, PI * part);
 const flat = [PI / 2, 0, 0];
 
 // Same proportions as the hero.
@@ -416,7 +416,7 @@ const bill = (w, h, l, droop) =>
 function models() {
   const m = {};
   m.body = sculpt((add) => {
-    const g = deform(new T.SphereGeometry(1, 20, 13), (v) => {
+    const g = deform(new T.SphereGeometry(1, 9, 6), (v) => {
       const pear = 1 - 0.13 * smooth(v.y, -0.2, 1);
       v.set(
         v.x * 0.445 * pear,
@@ -436,7 +436,7 @@ function models() {
   });
   m.head = sculpt((add) => {
     add(
-      new T.SphereGeometry(1, 24, 16),
+      new T.SphereGeometry(1, 9, 6),
       0xffffff,
       [0, SKULL, 0],
       HEAD,
@@ -572,7 +572,7 @@ function models() {
   });
   m.tail = sculpt((add) => {
     add(
-      new T.BoxGeometry(0.58, 0.16, 0.05, 8, 1, 1).translate(0.29, 0, 0),
+      new T.BoxGeometry(0.58, 0.16, 0.05, 4, 1, 1).translate(0.29, 0, 0),
       0xffffff,
       undefined,
       undefined,
@@ -592,7 +592,7 @@ function models() {
   m.flag = sculpt((add) => {
     add(tube(0.02, 1.5, 7), 0xb0703c, [0, 0.42, 0]);
     add(ball(8, 6), 0xffc52e, [0, 1.19, 0], [0.045, 0.045, 0.045]);
-    const g = new T.PlaneGeometry(0.88, 0.6, 12, 4).translate(0.45, 0.84, 0);
+    const g = new T.PlaneGeometry(0.88, 0.6, 5, 2).translate(0.45, 0.84, 0);
     // Canvas rows run downwards.
     const U = g.attributes.uv;
     for (let i = 0; i < U.count; i++)
@@ -600,7 +600,7 @@ function models() {
     add(g, 0xffffff, undefined, undefined, undefined, MAP);
   });
   m.tube = sculpt((add) => {
-    const g = new T.TorusGeometry(0.555, 0.262, 12, 40).toNonIndexed();
+    const g = new T.TorusGeometry(0.555, 0.262, 5, 10).toNonIndexed();
     const P = g.attributes.position;
     add(g, 0xffffff, [0, 0.25, 0], [1, 1, 0.95], flat, DYE, (x, y, z, i) => {
       const j = i - (i % 3);
@@ -776,7 +776,7 @@ function hats() {
       add(hoop(0.425, 0.028, 22, 7, PI), 0xf2f6ff, [0, 0, 0.02]);
       for (const s of [-1, 1]) {
         add(
-          new T.IcosahedronGeometry(1, 2),
+          new T.IcosahedronGeometry(1, 1),
           0xffffff,
           [s * 0.43, -0.02, 0.02],
           [0.09, 0.15, 0.15],
@@ -890,7 +890,7 @@ function stages() {
     // A striped parasol with a picnic basket
     (add) => {
       add(tube(0.035, 3.1, 8), 0xfff1d8, [0, 1.35, 0], undefined, [0, 0, 0.08]);
-      const g = new T.ConeGeometry(1.5, 0.62, 16, 1, true).toNonIndexed();
+      const g = new T.ConeGeometry(1.5, 0.62, 8, 1, true).toNonIndexed();
       const shade = (x, y, z, i) =>
         floor(i / 6) % 2 ? [0xff5b45, [0, 0.1, 0]] : [0xfff3d6, [0, 0.1, 0]];
       add(g, 0xffffff, [-0.12, 2.86, 0], undefined, [0, 0, 0.08], RAW, shade);
@@ -1260,7 +1260,7 @@ export function createFauna(scene) {
     };
   const plain = toy(),
     twoSided = toy({ side: T.DoubleSide });
-  const shadows = new Set(["body", "head", "flipper", "tube"]);
+  const shadows = new Set(["body"]);
   function pool(geometry, material, count, shadow) {
     const mesh = new T.InstancedMesh(geometry, material, count),
       dye = new T.InstancedBufferAttribute(new Float32Array(count * 4), 4);
@@ -1285,7 +1285,7 @@ export function createFauna(scene) {
     );
   const hat = hats().map((g) => pool(g, plain, CAST)),
     stage = stages().map((g, k) =>
-      pool(g, k === 1 ? twoSided : plain, CAST, true),
+      pool(g, k === 1 ? twoSided : plain, CAST, false),
     ),
     all = [...Object.values(parts), ...hat, ...stage];
   const white = new T.Color(0xffffff);
@@ -1298,7 +1298,7 @@ export function createFauna(scene) {
   }
 
   /* ----- powder and confetti ----- */
-  const DOTS = 230,
+  const DOTS = 96,
     dots = [],
     dust = new T.InstancedMesh(
       new T.IcosahedronGeometry(1),

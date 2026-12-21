@@ -419,11 +419,10 @@ function makeKit() {
 function buildCrystalClusterGeometry() {
   const parts = [];
   const spikes = [
-    { h: 1.0, r: 0.21, x: 0, z: 0, rx: 0.04, rz: 0.03, ry: 0.2, tint: 1.0 },
-    { h: 0.72, r: 0.16, x: 0.16, z: 0.08, rx: 0.14, rz: -0.34, ry: 1.1, tint: 0.92 },
-    { h: 0.62, r: 0.14, x: -0.17, z: 0.05, rx: -0.09, rz: 0.42, ry: 2.3, tint: 0.88 },
-    { h: 0.5, r: 0.12, x: 0.04, z: -0.16, rx: -0.44, rz: -0.08, ry: 0.7, tint: 0.84 },
-    { h: 0.44, r: 0.11, x: -0.08, z: -0.13, rx: -0.36, rz: 0.31, ry: 1.9, tint: 0.8 },
+    { h: 1.0, r: 0.23, x: 0, z: 0, rx: 0.04, rz: 0.03, ry: 0.2, tint: 1.0 },
+    { h: 0.72, r: 0.17, x: 0.16, z: 0.08, rx: 0.14, rz: -0.34, ry: 1.1, tint: 0.92 },
+    { h: 0.62, r: 0.15, x: -0.17, z: 0.05, rx: -0.09, rz: 0.42, ry: 2.3, tint: 0.88 },
+    { h: 0.5, r: 0.13, x: 0.04, z: -0.16, rx: -0.44, rz: -0.08, ry: 0.7, tint: 0.84 },
   ];
 
   const m = new T.Matrix4();
@@ -435,9 +434,9 @@ function buildCrystalClusterGeometry() {
   for (const sp of spikes) {
     const bodyH = sp.h * 0.68;
     const tipH = sp.h * 0.32;
-    const body = new T.CylinderGeometry(sp.r * 0.84, sp.r * 1.12, bodyH, 5, 1, true).toNonIndexed();
+    const body = new T.CylinderGeometry(sp.r * 0.84, sp.r * 1.12, bodyH, 4, 1, true).toNonIndexed();
     body.translate(0, bodyH * 0.5 - 0.06, 0);
-    const tip = new T.ConeGeometry(sp.r * 0.84, tipH, 5, 1, true).toNonIndexed();
+    const tip = new T.ConeGeometry(sp.r * 0.84, tipH, 4, 1, true).toNonIndexed();
     tip.translate(0, bodyH + tipH * 0.5 - 0.06, 0);
 
     const spikeGeo = mergeGeometries([body, tip], false);
@@ -553,17 +552,17 @@ function buildPlumbingShell() {
       innerArchH,
       thick,
       depth,
-      26,
+      16,
       z,
       -2.6,
       ironShade,
     );
 
     // Rivet studs lining each rib face
-    for (let i = 0; i <= 14; i++) {
+    for (let i = 0; i <= 14; i += 2) {
       const s = 0.05 + (i / 14) * 0.9;
       const [rx, ry] = pipeProfile(s, innerW + 0.45, 8.65, innerArchH + 0.45, -2.0);
-      k.cyl(BRASS, 0.16, 0.16, depth + 0.28, 6, rx, ry, z, PI / 2, 0, 0);
+      k.box(BRASS, 0.28, 0.28, depth + 0.28, rx, ry, z);
     }
 
     // Glowing turquoise inspection portholes along alternating ribs
@@ -571,17 +570,17 @@ function buildPlumbingShell() {
       for (const side of [-1, 1]) {
         const py = r % 2 === 0 ? 4.4 : 6.4;
         const px = side * 7.85;
-        k.torus(BRASS, 0.85, 0.18, 6, 12, TAU, px, py, z + 0.02, 0, side * (PI / 2), 0);
-        k.cyl(GLOW_PORT, 0.72, 0.72, 0.16, 10, px + side * 0.08, py, z + 0.02, 0, 0, PI / 2, () => 1.25);
+        k.torus(BRASS, 0.85, 0.18, 4, 8, TAU, px, py, z + 0.02, 0, side * (PI / 2), 0);
+        k.cyl(GLOW_PORT, 0.72, 0.72, 0.16, 7, px + side * 0.08, py, z + 0.02, 0, 0, PI / 2, () => 1.25);
       }
     }
   }
 
   // Longitudinal copper/brass bypass pipes clinging cleanly outside |x|>=7.9 & high y>=13.8
   for (const side of [-1, 1]) {
-    k.cyl(COPPER, 0.42, 0.42, 34, 8, side * 8.15, 2.2, -16.8, PI / 2, 0, 0, ironShade);
-    k.cyl(BRASS, 0.28, 0.28, 34, 7, side * 8.05, 7.6, -16.8, PI / 2, 0, 0, ironShade);
-    k.cyl(VERDIGRIS, 0.34, 0.34, 34, 7, side * 6.9, -1.65, -16.8, PI / 2, 0, 0, ironShade);
+    k.cyl(COPPER, 0.42, 0.42, 34, 6, side * 8.15, 2.2, -16.8, PI / 2, 0, 0, ironShade);
+    k.cyl(BRASS, 0.28, 0.28, 34, 5, side * 8.05, 7.6, -16.8, PI / 2, 0, 0, ironShade);
+    k.cyl(VERDIGRIS, 0.34, 0.34, 34, 5, side * 6.9, -1.65, -16.8, PI / 2, 0, 0, ironShade);
     // Clamping brackets tying bypass pipes into ribs
     for (const z of ribZs) {
       k.box(BRASS, 0.75, 1.1, 0.52, side * 8.05, 2.2, z);
@@ -657,7 +656,7 @@ function buildPlumbingShell() {
 // Act I Animated Whirling Water Tunnel (Custom GLSL Vortex Shader)
 // ---------------------------------------------------------------------------
 function buildWaterTunnel() {
-  const segU = 44; // around horseshoe perimeter
+  const segU = 26; // around horseshoe perimeter
   const segV = 28; // along Z
   const zStart = 0.6;
   const zEnd = -34.2;
@@ -859,8 +858,8 @@ function buildCavernShell() {
   const rng = createRng(88317);
 
   // Continuous outer cavern vault loft from z = -32 to z = -208.
-  const segZ = 46;
-  const segU = 34;
+  const segZ = 26;
+  const segU = 20;
   const positions = [];
   const colors = [];
   const z0 = -31.5;
@@ -977,8 +976,8 @@ function buildCavernShell() {
           [0, crownY + 2.5, z],
         ],
         2.3 + rng() * 0.9,
-        14,
-        6,
+        9,
+        5,
         (x, y, zz, nx, ny) => 0.72 + 0.34 * max(0, -ny) + 0.14 * clamp(y / 30, 0, 1),
       );
     }
@@ -1153,7 +1152,7 @@ function buildCrystalInstances() {
   }
 
   // 2. Hero Cathedral Nave colossal wall clusters & geode ring crystals (z = -38..-112)
-  for (let i = 0; i < 58; i++) {
+  for (let i = 0; i < 40; i++) {
     const side = i % 2 ? 1 : -1;
     const z = -37 - rng() * 82;
     const tier = rng();
@@ -1506,8 +1505,8 @@ function buildMinecartSystem() {
     k.tube(RAIL, railR, 0.08, segs, 4);
   }
 
-  addTrack(leftCurve, 34, true);
-  addTrack(rightCurve, 34, true);
+  addTrack(leftCurve, 22, true);
+  addTrack(rightCurve, 22, true);
   addTrack(crossCurve, 22, false);
 
   // High cross-cavern steel-and-timber truss frame (bottom cord strictly >= 14.0m!)
@@ -1569,27 +1568,24 @@ function buildMinecartSystem() {
     flatShading: true,
   });
 
-  // Glowing purple & turquoise crystal ore mound seated inside cart tub
-  const ok = makeKit();
-  ok.cone(0x9a55ff, 0.46, 0.95, 5, -0.28, 1.62, 0.22, 0.2, 0.4, 0.28, () => 1.22);
-  ok.cone(0x16f0e5, 0.42, 1.05, 5, 0.26, 1.68, -0.15, -0.22, 1.1, -0.25, () => 1.26);
-  ok.cone(0xc974ff, 0.36, 0.78, 5, 0.05, 1.56, -0.45, -0.35, 2.0, 0.1, () => 1.18);
-  ok.cone(0x52fff4, 0.34, 0.72, 5, -0.1, 1.55, 0.55, 0.32, 0.8, -0.18, () => 1.25);
-  const oreGeo = ok.build();
-  const oreMat = new T.MeshBasicMaterial({ vertexColors: true });
-
-  // Wheel axle pair geometry (centered at axle height y=0.30)
+  // Wheel axle pair geometry baked at both axles inside cartBody for lean draw calls (keeps exact silhouette).
   const wk = makeKit();
-  wk.cyl(0x283244, 0.06, 0.06, 1.32, 6, 0, 0, 0, 0, 0, PI / 2);
+  wk.cyl(0x283244, 0.06, 0.06, 1.32, 5, 0, 0, 0, 0, 0, PI / 2);
   for (const side of [-1, 1]) {
-    wk.cyl(0x6e8099, 0.28, 0.28, 0.12, 7, side * 0.58, 0, 0, 0, 0, PI / 2);
-    wk.cyl(0xd99e42, 0.12, 0.12, 0.16, 6, side * 0.58, 0, 0, 0, 0, PI / 2);
+    wk.cyl(0x6e8099, 0.28, 0.28, 0.12, 6, side * 0.58, 0, 0, 0, 0, PI / 2);
+    wk.cyl(0xd99e42, 0.12, 0.12, 0.16, 5, side * 0.58, 0, 0, 0, 0, PI / 2);
   }
   const wheelGeo = wk.build();
 
-  // Warm glowing headlamp lens
-  const lampGeo = new T.SphereGeometry(0.18, 6, 4);
-  const lampMat = new T.MeshBasicMaterial({ color: 0xffd27a });
+  // Glow ore + warm headlamp lens merged into 1 emissive InstancedMesh.
+  const ok = makeKit();
+  ok.cone(0x9a55ff, 0.46, 0.95, 4, -0.28, 1.62, 0.22, 0.2, 0.4, 0.28, () => 1.22);
+  ok.cone(0x16f0e5, 0.42, 1.05, 4, 0.26, 1.68, -0.15, -0.22, 1.1, -0.25, () => 1.26);
+  ok.cone(0xc974ff, 0.36, 0.78, 4, 0.05, 1.56, -0.45, -0.35, 2.0, 0.1, () => 1.18);
+  ok.cone(0x52fff4, 0.34, 0.72, 4, -0.1, 1.55, 0.55, 0.32, 0.8, -0.18, () => 1.25);
+  ok.cone(0xffd27a, 0.22, 0.32, 4, 0, 1.24, 1.25, PI / 2, 0, 0, () => 1.3);
+  const oreGeo = ok.build();
+  const oreMat = new T.MeshBasicMaterial({ vertexColors: true });
 
   const carts = [];
   const trainSpecs = [
@@ -1607,22 +1603,7 @@ function buildMinecartSystem() {
 
   for (const ts of trainSpecs) {
     for (let c = 0; c < ts.cars; c++) {
-      const g = new T.Group();
-      g.add(new T.Mesh(cartBodyGeo, cartBodyMat));
-      g.add(new T.Mesh(oreGeo, oreMat));
-      const wF = new T.Mesh(wheelGeo, cartBodyMat);
-      wF.position.set(0, 0.3, 0.68);
-      const wB = new T.Mesh(wheelGeo, cartBodyMat);
-      wB.position.set(0, 0.3, -0.68);
-      const lamp = new T.Mesh(lampGeo, lampMat);
-      lamp.position.set(0, 1.24, 1.25);
-      g.add(wF, wB, lamp);
-      group.add(g);
-
       carts.push({
-        group: g,
-        wF,
-        wB,
         curve: ts.curve,
         speed: ts.speed,
         baseU: ts.baseU - c * ts.spacing * ts.dir,
@@ -1632,9 +1613,22 @@ function buildMinecartSystem() {
     }
   }
 
+  const cartBodies = new T.InstancedMesh(cartBodyGeo, cartBodyMat, carts.length);
+  const cartOres = new T.InstancedMesh(oreGeo, oreMat, carts.length);
+  const cartWheels = new T.InstancedMesh(wheelGeo, cartBodyMat, carts.length * 2);
+  cartBodies.frustumCulled = cartOres.frustumCulled = cartWheels.frustumCulled = false;
+  group.add(cartBodies, cartOres, cartWheels);
+
   const posV = new T.Vector3();
   const tanV = new T.Vector3();
   const lookV = new T.Vector3();
+  const cartDummy = new T.Object3D();
+  const wheelMat4 = new T.Matrix4();
+  const wheelLocal = new T.Matrix4();
+  const wheelQuat = new T.Quaternion();
+  const wheelPos = new T.Vector3();
+  const wheelScale = new T.Vector3(1, 1, 1);
+  const wheelEuler = new T.Euler();
 
   function update(d, t) {
     for (let i = 0; i < carts.length; i++) {
@@ -1654,16 +1648,27 @@ function buildMinecartSystem() {
 
       // Hide briefly right inside portal pocket during wrap
       const edgeFade = smoothstep(0.0, 0.04, u) * smoothstep(1.0, 0.96, u);
-      c.group.visible = edgeFade > 0.05;
-      c.group.position.copy(posV);
+      const sc = edgeFade > 0.05 ? 0.85 + 0.15 * edgeFade : 0;
+      cartDummy.position.copy(posV);
       lookV.copy(posV).add(tanV);
-      c.group.lookAt(lookV);
-      c.group.scale.setScalar(0.85 + 0.15 * edgeFade);
+      cartDummy.lookAt(lookV);
+      cartDummy.scale.setScalar(sc);
+      cartDummy.updateMatrix();
+      cartBodies.setMatrixAt(i, cartDummy.matrix);
+      cartOres.setMatrixAt(i, cartDummy.matrix);
 
-      const spin = rawU * 74.0;
-      c.wF.rotation.x = spin;
-      c.wB.rotation.x = spin;
+      wheelEuler.set(rawU * 74.0, 0, 0);
+      wheelQuat.setFromEuler(wheelEuler);
+      wheelLocal.compose(wheelPos.set(0, 0.3, 0.68), wheelQuat, wheelScale);
+      wheelMat4.multiplyMatrices(cartDummy.matrix, wheelLocal);
+      cartWheels.setMatrixAt(i * 2, wheelMat4);
+      wheelLocal.compose(wheelPos.set(0, 0.3, -0.68), wheelQuat, wheelScale);
+      wheelMat4.multiplyMatrices(cartDummy.matrix, wheelLocal);
+      cartWheels.setMatrixAt(i * 2 + 1, wheelMat4);
     }
+    cartBodies.instanceMatrix.needsUpdate = true;
+    cartOres.instanceMatrix.needsUpdate = true;
+    cartWheels.instanceMatrix.needsUpdate = true;
   }
 
   return { group, update };
@@ -1725,8 +1730,8 @@ function buildAbyssBridge() {
             [side * 5.2, -10.0, pierZs[i + 1] - 0.6],
           ],
           0.95,
-          10,
-          5,
+          7,
+          4,
           stoneShade,
         );
       }
@@ -1734,11 +1739,11 @@ function buildAbyssBridge() {
   }
 
   // Hanging weathered drain pipes & bronze chains beneath broken deck flanks
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 10; i++) {
     const side = i % 2 ? 1 : -1;
-    const z = -44 - i * 8.8;
+    const z = -44 - i * 14.0;
     const len = 6 + rng() * 14;
-    k.cyl(BRONZE, 0.22, 0.18, len, 6, side * (6.9 + rng() * 0.8), -1.0 - len * 0.5, z);
+    k.cyl(BRONZE, 0.22, 0.18, len, 4, side * (6.9 + rng() * 0.8), -1.0 - len * 0.5, z);
   }
 
   // Surviving intact outer kerb & low carved parapet pillars (strictly |x| >= 6.38!)
@@ -2806,34 +2811,43 @@ export function createHollows() {
     const sx = Number.isFinite(x) ? clamp(x, -6, 6) : 0;
 
     // Act I: swirling plumbing tunnel intensifies while rushing through 0..34
+    const inPlumb = sd < 56;
+    plumbingMesh.visible = inPlumb;
+    waterTunnel.mesh.visible = inPlumb;
+    for (let i = 0; i < valves.length; i++) valves[i].visible = inPlumb;
     const rush = smoothstep(-6, 8, sd) * (1 - smoothstep(28, 42, sd));
-    waterTunnel.uniforms.uTime.value = st;
-    waterTunnel.uniforms.uRush.value = rush;
-    waterTunnel.uniforms.uRiderX.value = sx;
-
-    for (let i = 0; i < valves.length; i++) {
-      valves[i].rotation.x = st * valves[i].userData.spd * (0.45 + rush * 0.85);
+    if (inPlumb) {
+      waterTunnel.uniforms.uTime.value = st;
+      waterTunnel.uniforms.uRush.value = rush;
+      waterTunnel.uniforms.uRiderX.value = sx;
+      for (let i = 0; i < valves.length; i++) {
+        valves[i].rotation.x = st * valves[i].userData.spd * (0.45 + rush * 0.85);
+      }
     }
 
     // Act II: luminous crystal cathedral + volumetric god rays + minecarts
+    minecarts.group.visible = sd > -10 && sd < 150;
+    godRays.mesh.visible = sd > -10 && sd < 175;
     crystals.uniforms.uTime.value = st;
     crystals.uniforms.uTravel.value = sd;
     crystals.uniforms.uRiderX.value = sx;
-    godRays.uniforms.uTime.value = st;
-    minecarts.update(sd, st);
+    if (godRays.mesh.visible) godRays.uniforms.uTime.value = st;
+    if (minecarts.group.visible) minecarts.update(sd, st);
 
     // Subtle organic breathing on self-lit cathedral & waterfall glow pools
     uGlowTime.value = st;
     uGroupPos.value.copy(group.position);
 
     // Act III: abyssal lake, mist, crumbling bridge edges & moving ancient ruins
+    ruins.group.visible = sd > 22;
     abyss.lakeUniforms.uTime.value = st;
     abyss.mistUniforms.uTime.value = st;
     crumbling.update(sd, st);
-    ruins.update(sd, st);
+    if (ruins.group.visible) ruins.update(sd, st);
 
     // Act IV: twin waterfalls, parting exit curtain & underwater exit portal
-    waterfall.update(sd, st, sx);
+    waterfall.group.visible = sd > 58;
+    if (waterfall.group.visible) waterfall.update(sd, st, sx);
 
     // Ambient particles across all acts
     particles.update(sd, st);

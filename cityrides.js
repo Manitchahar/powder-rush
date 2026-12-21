@@ -125,9 +125,9 @@ function makeKit() {
     ry = 0,
     rz = 0,
   ) =>
-    raw(new T.CylinderGeometry(rt, rb, h, seg > 6 ? max(5, Math.round(seg * 0.65)) : seg), hex, { x, y, z, rx, ry, rz });
+    raw(new T.CylinderGeometry(rt, rb, h, seg > 5 ? max(4, Math.round(seg * 0.44)) : seg), hex, { x, y, z, rx, ry, rz });
   const cone = (hex, r, h, seg, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) =>
-    raw(new T.ConeGeometry(r, h, seg > 6 ? max(4, Math.round(seg * 0.65)) : seg), hex, { x, y, z, rx, ry, rz });
+    raw(new T.ConeGeometry(r, h, seg > 5 ? max(4, Math.round(seg * 0.44)) : seg), hex, { x, y, z, rx, ry, rz });
   const sphere = (
     hex,
     r,
@@ -143,14 +143,14 @@ function makeKit() {
     raw(
       new T.SphereGeometry(
         r,
-        ws > 6 ? max(6, Math.round(ws * 0.65)) : ws,
-        hs > 5 ? max(4, Math.round(hs * 0.65)) : hs,
+        ws > 5 ? max(5, Math.round(ws * 0.46)) : ws,
+        hs > 4 ? max(3, Math.round(hs * 0.46)) : hs,
       ),
       hex,
       { x, y, z, sx, sy, sz },
     );
   const ico = (hex, r, det, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1) =>
-    raw(new T.IcosahedronGeometry(r, r < 3 && det > 0 ? det - 1 : det), hex, { x, y, z, sx, sy, sz });
+    raw(new T.IcosahedronGeometry(r, det > 0 ? 0 : 0), hex, { x, y, z, sx, sy, sz });
   const torus = (
     hex,
     r,
@@ -169,8 +169,8 @@ function makeKit() {
       new T.TorusGeometry(
         r,
         tube,
-        rs > 5 ? max(4, Math.round(rs * 0.72)) : rs,
-        ts > 10 ? max(8, Math.round(ts * 0.62)) : ts,
+        rs > 4 ? max(3, Math.round(rs * 0.48)) : rs,
+        ts > 8 ? max(6, Math.round(ts * 0.44)) : ts,
         arc,
       ),
       hex,
@@ -193,18 +193,18 @@ function makeKit() {
     rx = 0,
     ry = 0,
     rz = 0,
-    curve = 6,
+    curve = 4,
   ) =>
     raw(
       new T.ExtrudeGeometry(shape, {
         depth,
         bevelEnabled: false,
-        curveSegments: min(curve, 3),
+        curveSegments: min(curve, 2),
       }),
       hex,
       { x, y, z, rx, ry, rz },
     );
-  const beam = (hex, x0, y0, z0, x1, y1, z1, r = 0.08, seg = 5) => {
+  const beam = (hex, x0, y0, z0, x1, y1, z1, r = 0.08, seg = 4) => {
     _vA.set(x0, y0, z0);
     _vB.set(x1, y1, z1);
     _vDir.subVectors(_vB, _vA);

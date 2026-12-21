@@ -350,7 +350,7 @@ function buildTubeGeometry(spec) {
   const tmpCol = new T.Color();
 
   // Striped torus outer tube matching rider.js proportions (bottom at y = 0).
-  const torus = new T.TorusGeometry(RING, FAT, 12, 24);
+  const torus = new T.TorusGeometry(RING, FAT, 7, 14);
   torus.rotateX(PI / 2);
   torus.scale(1, 0.96, 1);
   torus.translate(0, TALL, 0);
@@ -366,21 +366,21 @@ function buildTubeGeometry(spec) {
   });
 
   // White piping rim
-  const pipe = new T.TorusGeometry(RING + FAT * 0.88, 0.018, 6, 24);
+  const pipe = new T.TorusGeometry(RING + FAT * 0.88, 0.018, 4, 14);
   pipe.rotateX(PI / 2);
   parts.push(makePart(pipe, 0xffffff, [0, 0.16, 0]));
 
   // Floor seat cushion
   parts.push(
     makePart(
-      new T.CylinderGeometry(0.41, 0.36, 0.09, 16),
+      new T.CylinderGeometry(0.41, 0.36, 0.09, 10),
       spec.tubeFloor,
       [0, 0.1, 0],
     ),
   );
 
   // Side grab handles
-  const hoop = new T.TorusGeometry(0.095, 0.025, 6, 12, PI);
+  const hoop = new T.TorusGeometry(0.095, 0.025, 4, 8, PI);
   hoop.rotateY(PI / 2);
   for (const s of [-1, 1]) {
     parts.push(
@@ -391,7 +391,7 @@ function buildTubeGeometry(spec) {
   // Cute rear tow loop
   parts.push(
     makePart(
-      new T.TorusGeometry(0.055, 0.016, 6, 12),
+      new T.TorusGeometry(0.055, 0.016, 4, 8),
       0xffffff,
       [0, 0.24, 0.81],
       [1, 0.85, 1],
@@ -416,10 +416,10 @@ function buildPenguinGeometry(spec) {
   const white = new T.Color(0xffffff);
   const tmpCol = new T.Color();
 
-  const ball = new T.SphereGeometry(1, 12, 10);
+  const ball = new T.SphereGeometry(1, 7, 6);
 
   // Plump pear body with ivory belly on local -Z face
-  const bodyGeo = new T.SphereGeometry(1, 16, 12);
+  const bodyGeo = new T.SphereGeometry(1, 10, 7);
   const bp = bodyGeo.attributes.position;
   for (let i = 0; i < bp.count; i++) {
     const vx = bp.getX(i);
@@ -445,7 +445,7 @@ function buildPenguinGeometry(spec) {
   parts.push(makePart(ball, navyLt, [0, 0.55, 0.39], [0.1, 0.055, 0.15], [-0.45, 0, 0]));
 
   // Round head with heart-shaped ivory mask & rosy cheeks
-  const headGeo = new T.SphereGeometry(1, 16, 12);
+  const headGeo = new T.SphereGeometry(1, 10, 7);
   headGeo.scale(0.41, 0.38, 0.38);
   parts.push({
     geo: headGeo,
@@ -506,7 +506,7 @@ function buildPenguinGeometry(spec) {
   }
 
   // Chunky scarf wrap + windswept tail
-  const scarfWrap = new T.TorusGeometry(0.32, 0.088, 8, 16);
+  const scarfWrap = new T.TorusGeometry(0.32, 0.088, 5, 10);
   scarfWrap.rotateX(PI / 2);
   parts.push(makePart(scarfWrap, spec.scarf, [0, 0.88, 0], [1, 0.85, 0.96]));
   parts.push(
@@ -531,21 +531,21 @@ function buildPenguinGeometry(spec) {
   // Distinct cute headwear per rival
   if (spec.hatKind === 0) {
     // Cozy pom-pom beanie
-    const dome = new T.SphereGeometry(0.36, 14, 8, 0, TAU, 0, PI * 0.52);
+    const dome = new T.SphereGeometry(0.36, 9, 5, 0, TAU, 0, PI * 0.52);
     parts.push(makePart(dome, spec.hatMain, [0, 1.32, 0.03], [1.02, 0.82, 0.98], [-0.14, 0, 0]));
-    const cuff = new T.TorusGeometry(0.34, 0.068, 7, 16);
+    const cuff = new T.TorusGeometry(0.34, 0.068, 5, 10);
     cuff.rotateX(PI / 2);
     parts.push(makePart(cuff, spec.hatAccent, [0, 1.34, 0.02], [1.02, 0.85, 0.98], [-0.14, 0, 0]));
     parts.push(makePart(ball, spec.hatAccent, [0, 1.63, 0.09], [0.095, 0.095, 0.095]));
   } else if (spec.hatKind === 1) {
     // Sporty racing goggles
-    const strap = new T.TorusGeometry(0.38, 0.036, 6, 18);
+    const strap = new T.TorusGeometry(0.38, 0.036, 4, 12);
     strap.rotateX(PI / 2);
     parts.push(makePart(strap, spec.hatMain, [0, 1.31, 0.0], [1.04, 1, 0.96], [-0.12, 0, 0]));
     for (const s of [-1, 1]) {
       parts.push(
         makePart(
-          new T.CylinderGeometry(0.115, 0.115, 0.065, 12),
+          new T.CylinderGeometry(0.115, 0.115, 0.065, 8),
           spec.hatMain,
           [s * 0.145, 1.35, -0.31],
           [1, 1, 0.9],
@@ -554,7 +554,7 @@ function buildPenguinGeometry(spec) {
       );
       parts.push(
         makePart(
-          new T.CylinderGeometry(0.088, 0.088, 0.072, 12),
+          new T.CylinderGeometry(0.088, 0.088, 0.072, 8),
           spec.hatAccent,
           [s * 0.145, 1.35, -0.32],
           [1, 1, 0.9],
@@ -564,7 +564,7 @@ function buildPenguinGeometry(spec) {
     }
   } else {
     // Sleek finned racer helmet
-    const shell = new T.SphereGeometry(0.39, 14, 9, 0, TAU, 0, PI * 0.56);
+    const shell = new T.SphereGeometry(0.39, 9, 6, 0, TAU, 0, PI * 0.56);
     parts.push(makePart(shell, spec.hatMain, [0, 1.29, 0.04], [1.02, 0.88, 1.04], [-0.08, 0, 0]));
     parts.push(
       makePart(
@@ -594,10 +594,10 @@ function buildPenguinGeometry(spec) {
 function buildGhostGeometry() {
   const parts = [];
   const c = 0xffffff;
-  const ball = new T.SphereGeometry(1, 12, 10);
+  const ball = new T.SphereGeometry(1, 7, 6);
 
   // Sleek streamlined tube
-  const torus = new T.TorusGeometry(0.555, 0.255, 12, 24);
+  const torus = new T.TorusGeometry(0.555, 0.255, 7, 14);
   torus.rotateX(PI / 2);
   torus.scale(1, 0.95, 1.04);
   torus.translate(0, 0.25, 0);
@@ -629,10 +629,10 @@ function buildGatePoleGeometry() {
   const parts = [];
   const segCount = 8;
   const segH = GATE_HEIGHT / segCount;
-  const poleGeo = new T.CylinderGeometry(0.24, 0.28, segH + 0.01, 12);
+  const poleGeo = new T.CylinderGeometry(0.24, 0.28, segH + 0.01, 7);
 
   // Deep embedded anchor skirt so poles never float or gap from the arch on banked terrain.
-  parts.push(makePart(new T.CylinderGeometry(0.32, 0.44, 3.2, 12), 0x1a2847, [0, -1.5, 0]));
+  parts.push(makePart(new T.CylinderGeometry(0.32, 0.44, 3.2, 7), 0x1a2847, [0, -1.5, 0]));
   parts.push(makePart(new T.CylinderGeometry(0.42, 0.48, 0.28, 12), 0xffd23f, [0, 0.22, 0]));
 
   // Candy-striped main column

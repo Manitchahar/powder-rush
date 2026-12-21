@@ -127,20 +127,21 @@ function buildAssets() {
   };
 
   // Shared geometries across pooled instances.
-  const arcGeo = new T.TorusGeometry(0.42, 0.145, 10, 20, Math.PI);
+  const arcGeo = new T.TorusGeometry(0.42, 0.145, 6, 12, Math.PI);
+  const armGeo = new T.CylinderGeometry(0.145, 0.145, 0.34, 6);
   const tipGeo = new T.BoxGeometry(0.28, 0.26, 0.29);
-  const outerRingGeo = new T.TorusGeometry(0.92, 0.055, 8, 32);
+  const outerRingGeo = new T.TorusGeometry(0.92, 0.055, 5, 16);
 
-  const orbGeo = new T.IcosahedronGeometry(0.54, 1);
+  const orbGeo = new T.IcosahedronGeometry(0.54, 0);
   const crystalGeo = new T.OctahedronGeometry(0.25, 0);
-  const shieldBandGeo = new T.TorusGeometry(0.76, 0.048, 8, 28);
+  const shieldBandGeo = new T.TorusGeometry(0.76, 0.048, 5, 14);
 
-  const bodyGeo = new T.ConeGeometry(0.22, 1.08, 8);
+  const bodyGeo = new T.ConeGeometry(0.22, 1.08, 6);
   bodyGeo.rotateX(-Math.PI / 2);
   const wingGeo = new T.BoxGeometry(1.38, 0.075, 0.44);
   const tailGeo = new T.BoxGeometry(0.56, 0.06, 0.24);
   const finGeo = new T.BoxGeometry(0.06, 0.28, 0.26);
-  const engineGeo = new T.SphereGeometry(0.16, 10, 8);
+  const engineGeo = new T.SphereGeometry(0.16, 6, 5);
 
   function createMesh(type) {
     const root = new T.Group();
@@ -165,11 +166,11 @@ function buildAssets() {
       const arch = new T.Mesh(arcGeo, redMat);
       magnet.add(arch);
 
-      const leftArm = new T.Mesh(new T.CylinderGeometry(0.145, 0.145, 0.34, 10), redMat);
+      const leftArm = new T.Mesh(armGeo, redMat);
       leftArm.position.set(-0.42, -0.16, 0);
       magnet.add(leftArm);
 
-      const rightArm = new T.Mesh(new T.CylinderGeometry(0.145, 0.145, 0.34, 10), redMat);
+      const rightArm = new T.Mesh(armGeo, redMat);
       rightArm.position.set(0.42, -0.16, 0);
       magnet.add(rightArm);
 

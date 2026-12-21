@@ -49,11 +49,11 @@ export function prop(type) {
   }
   const box = (c, w, h, d, ...p) => add(new T.BoxGeometry(w, h, d), c, ...p);
   const cyl = (c, r, h, ...p) =>
-    add(new T.CylinderGeometry(r, r, h, 10), c, ...p);
+    add(new T.CylinderGeometry(r, r, h, 7), c, ...p);
   const sides = [-1, 1];
   const gem = (c, w, h, d, x, y, z, angle = 0, tilt = 0) =>
     add(
-      new T.IcosahedronGeometry(1, 0).scale(w, h, d),
+      new T.OctahedronGeometry(1, 0).scale(w, h, d),
       c,
       x,
       y,
@@ -62,31 +62,31 @@ export function prop(type) {
       angle,
       tilt,
     );
-  const band = (c, a, b, h, x, y, z, n = 8) =>
+  const band = (c, a, b, h, x, y, z, n = 6) =>
     add(new T.CylinderGeometry(a, b, h, n), c, x, y, z);
   if (type === "palm") {
-    for (let j = 0; j < 10; j++)
+    for (let j = 0; j < 7; j++)
       band(
         j % 2 ? 0x945127 : 0xc06a31,
         0.16,
         0.24,
-        0.58,
-        0.8 * Math.sin(j * 0.17),
-        j * 0.49,
+        0.82,
+        0.8 * Math.sin(j * 0.24),
+        j * 0.7,
         0,
-        7,
+        5,
       );
-    for (let j = 0; j < 10; j++) {
-      let angle = j * 2.4,
+    for (let j = 0; j < 7; j++) {
+      let angle = j * ((pi * 2) / 7),
         high = j % 3;
-      const leaf = new T.PlaneGeometry(1.1, 3.55, 2, 6),
+      const leaf = new T.PlaneGeometry(1.15, 3.55, 1, 4),
         p = leaf.attributes.position;
       for (let i = 0; i < p.count; i++) {
         let v = p.getY(i) / 3.55 + 0.5,
           u = p.getX(i);
         p.setXYZ(
           i,
-          u * (0.06 + Math.sin(Math.PI * v)) * (i % 3 ? 0.99 : 0.82),
+          u * (0.08 + Math.sin(Math.PI * v)) * 0.92,
           v * (2.7 + high * 0.67) - 4.2 * v * v - Math.abs(u) * 0.43,
           3.55 * v,
         );
@@ -103,27 +103,27 @@ export function prop(type) {
       }
       leaf.dispose();
     }
-    for (let i = 0; i < 4; i++)
+    for (let i = 0; i < 3; i++)
       gem(
         0x824121,
-        0.26,
+        0.27,
         0.34,
-        0.26,
-        0.83 + Math.cos(i * 1.7) * 0.33,
+        0.27,
+        0.83 + Math.cos(i * 2.1) * 0.33,
         4.42,
-        0.34 * Math.sin(i * 1.7),
+        0.34 * Math.sin(i * 2.1),
       );
   } else if (type === "mesa" || type === "spire") {
     const sea = type === "spire";
-    for (let j = 0; j < 4; j++) {
-      const x = [0, 1.74, -1.93, 0.6][j],
-        z = [0, 1, -0.3, 1.7][j],
-        h = [1, 0.66, 0.54, 0.32][j];
+    for (let j = 0; j < 3; j++) {
+      const x = [0, 1.74, -1.93][j],
+        z = [0, 1, -0.3][j],
+        h = [1, 0.66, 0.54][j];
       let y = -1.1;
-      for (let k = 0; k < 8; k++) {
-        let r = [3.1, 2.54, 2.32, 1.85, 1.79, 1.57, 1.81, 1.57, 1.39],
-          d = [2, 1, 0.35, 2.1, 0.4, 2.3, 0.54, 0.66][k] * h;
-        const rock = new T.CylinderGeometry(r[k + 1] * h, r[k] * h, d, 8);
+      for (let k = 0; k < 5; k++) {
+        let r = [3.1, 2.46, 1.9, 1.72, 1.57, 1.39],
+          d = [2.4, 1.15, 2.3, 2.4, 1.25][k] * h;
+        const rock = new T.CylinderGeometry(r[k + 1] * h, r[k] * h, d, 6);
         const p = rock.attributes.position;
         for (let l = 0; l < p.count; l++) {
           const a = Math.atan2(p.getX(l), p.getZ(l)),
@@ -144,37 +144,31 @@ export function prop(type) {
         add(
           rock,
           (sea
-            ? [
-                0x35555d, 0x4a7780, 0x405062, 0x497876, 0x52876a, 0x277764,
-                0x519e3d, 0x96ce32,
-              ]
-            : [
-                0x9e382d, 0xd65229, 0xffa449, 0xb84426, 0xf8933b, 0xce512c,
-                0xa83828, 0xff9a48,
-              ])[k],
+            ? [0x35555d, 0x4a7780, 0x497876, 0x277764, 0x96ce32]
+            : [0x9e382d, 0xffa449, 0xb84426, 0xce512c, 0xff9a48])[k],
           x,
           y + d / 2,
           z,
         );
         y += d;
-        if (sea && (k === 7 || k === 4)) {
-          for (let n = 0; n < 6; n++) {
-            const a = n * 2.4,
-              radius = k === 7 ? 1 : 1.45;
+        if (sea && (k === 4 || k === 2)) {
+          for (let n = 0; n < 4; n++) {
+            const a = n * 1.57 + j * 0.6,
+              radius = k === 4 ? 1 : 1.45;
             gem(
               [0x297d4b, 0x59aa32, 0x96c736][n % 3],
-              0.96 * h,
-              (0.49 + 0.44 * (n % 3)) * h,
-              0.84 * h,
+              1.05 * h,
+              (0.55 + 0.4 * (n % 2)) * h,
+              0.92 * h,
               x + Math.sin(a) * radius * h,
               y,
               z + Math.cos(a) * radius * h,
             );
           }
         }
-        if (!sea && k === 5)
-          for (let n = 0; n < 4; n++) {
-            let a = n * 1.57;
+        if (!sea && k === 3)
+          for (let n = 0; n < 3; n++) {
+            let a = n * 2.094;
             band(
               0xac4125,
               0.24 * h,
@@ -183,7 +177,7 @@ export function prop(type) {
               x + Math.sin(a) * 1.62 * h,
               y - 1.8 * h,
               z + Math.cos(a) * 1.62 * h,
-              5,
+              4,
             );
           }
       }
@@ -192,46 +186,46 @@ export function prop(type) {
     for (let k of sides) {
       cyl(0x31804d, 0.21, 1.2, k * 0.51, 1.32 + k * 0.36, 0, 0, 0, 1.57);
       cyl(0x409351, 0.205, 1.33, k * 0.91, 1.91 + k * 0.36, 0);
-      gem(0x6da738, 0.2, 0.21, 0.2, k * 0.91, 2.57 + k * 0.36, 0);
-      gem(0xff3045, 0.175, 0.18, 0.175, k * 0.91, 2.79 + k * 0.36, 0);
+      gem(0x6da738, 0.21, 0.22, 0.21, k * 0.91, 2.57 + k * 0.36, 0);
+      gem(0xff3045, 0.18, 0.18, 0.18, k * 0.91, 2.79 + k * 0.36, 0);
     }
     cyl(0x318859, 0.35, 3.95, 0, 1.84, 0);
-    gem(0x68ac42, 0.35, 0.38, 0.35, 0, 3.8, 0);
-    for (let i = 0; i < 6; i++)
-      cyl(
+    gem(0x68ac42, 0.36, 0.38, 0.36, 0, 3.8, 0);
+    for (let i = 0; i < 4; i++)
+      box(
         0x90b944,
-        0.035,
-        3.7,
-        0.338 * Math.cos((i * pi) / 3),
+        0.055,
+        3.65,
+        0.055,
+        0.33 * Math.cos((i * pi) / 2),
         1.92,
-        0.338 * Math.sin((i * pi) / 3),
+        0.33 * Math.sin((i * pi) / 2),
       );
   } else if (type === "island") {
     gem(0xffda84, 2.75, 1, 4, 0, 0.02, 0);
     gem(0x6bc445, 1.96, 1, 2.85, 0, 0.25, 0);
     for (let k of sides) gem(0x465568, 0.82, 0.97, 0.84, k * 1.22, 0.58, 1);
   } else if (type === "buoy") {
-    band(red, 0.53, 0.89, 1.21, 0, 0.5, 0, 10);
-    band(white, 0.4, 0.57, 0.42, 0, 1.31, 0, 10);
-    band(red, 0.12, 0.46, 0.69, 0, 1.85, 0, 10);
-    cyl(dark, 0.1, 0.65, 0, 2.44, 0);
+    band(red, 0.53, 0.89, 1.21, 0, 0.5, 0, 8);
+    band(white, 0.4, 0.57, 0.42, 0, 1.31, 0, 8);
+    band(red, 0.12, 0.46, 0.69, 0, 1.85, 0, 8);
+    band(dark, 0.1, 0.1, 0.65, 0, 2.44, 0, 5);
     gem(gold, 0.27, 0.23, 0.27, 0, 2.82, 0);
-    add(new T.TorusGeometry(0.91, 0.13, 5, 12), dark, 0, 0.16, 0, pi / 2);
+    add(new T.TorusGeometry(0.91, 0.13, 4, 8), dark, 0, 0.16, 0, pi / 2);
   } else if (type === "whale") {
     // Model the body as a tapered sweep from tail to rounded snout.
-    const radius = [
-      0.35, 0.64, 0.62, 0.84, 1.15, 1.55, 1.83, 1.98, 2.01, 1.91, 1.63, 1.22,
-      0.49, 0.05,
-    ];
+    const radius = [0.35, 0.62, 0.92, 1.48, 1.88, 2.01, 1.82, 1.28, 0.49, 0.05];
+    const xs = [-6, -4.5, -3, -1.5, 0, 1.5, 3, 4.5, 5.8, 7];
     for (let j = 0; j < radius.length - 1; j++) {
       const r = radius[j],
         q = radius[j + 1],
-        x = j - 6;
-      for (let k = 0; k < 12; k++) {
+        len = xs[j + 1] - xs[j],
+        x = (xs[j] + xs[j + 1]) * 0.5;
+      for (let k = 0; k < 8; k++) {
         const c =
-          k < 3 || k >= 9
+          k < 2 || k >= 6
             ? 0x135785
-            : k === 3 || k === 8
+            : k === 2 || k === 5
               ? 0x3ea6b2
               : k % 2
                 ? 0xdaf5ec
@@ -240,12 +234,12 @@ export function prop(type) {
           new T.CylinderGeometry(
             q,
             r,
-            1.012,
+            len * 1.02,
             1,
             1,
             true,
-            (k * pi) / 6,
-            pi / 6,
+            (k * pi) / 4,
+            pi / 4,
           )
             .scale(1, 1, 0.88)
             .rotateZ(-pi / 2)
@@ -262,32 +256,32 @@ export function prop(type) {
       gem(0x195881, 2.53, 0.32, 0.86, -0.4, -0.87, 2.46 * k, -0.71 * k);
       gem(0x081731, 0.19, 0.19, 0.19, 3.55, -0.15, 1.55 * k);
       gem(white, 0.07, 0.065, 0.065, 3.61, -0.1, 1.7 * k);
-      for (let i = 0; i < 6; i++)
+      for (let i = 0; i < 4; i++)
         gem(
           0x80eced,
           0.08,
           0.09,
           0.08,
-          -3.6 + i * 1.35,
+          -3.4 + i * 2.0,
           0.46,
-          Math.max(0.08, radius[Math.min(radius.length - 1, Math.floor(i * 1.4) + 2)] * 0.96) * k,
+          Math.max(0.08, radius[Math.min(radius.length - 1, i * 2 + 2)] * 0.96) * k,
         );
     }
-    add(new T.ConeGeometry(0.7, 1.6, 6), 0x174879, -1.51, 1.58, 0, 0, 0, 0.57);
+    add(new T.ConeGeometry(0.7, 1.6, 5), 0x174879, -1.51, 1.58, 0, 0, 0, 0.57);
   } else if (type === "gate" || type === "icegate") {
     const rock = type === "gate" ? 0x7c2933 : 0x274293,
       trim = type === "gate" ? 0xffba30 : 0x56eaff;
-    for (let k = 0; k < 16; k++) {
+    for (let k = 0; k < 12; k++) {
       add(
-        new T.TorusGeometry(10, 0.58, 5, 3, k % 2 === 0 ? 0.32 : 0.38).rotateZ(
-          (k * pi) / 8,
+        new T.TorusGeometry(10, 0.58, 4, 2, k % 2 === 0 ? 0.42 : 0.52).rotateZ(
+          (k * pi) / 6,
         ),
         k % 2 === 0 ? trim : rock,
         0,
         0,
         0,
       );
-      const a = (k * pi) / 8;
+      const a = (k * pi) / 6;
       add(
         new T.OctahedronGeometry(0.7).scale(0.62, 1.75, 0.62),
         trim,
@@ -300,7 +294,7 @@ export function prop(type) {
       );
     }
     for (let r of [9.24, 10.84, 13.24])
-      add(new T.TorusGeometry(r, 0.085, 5, 36), trim, 0, 0, 0);
+      add(new T.TorusGeometry(r, 0.085, 3, 20), trim, 0, 0, 0);
   } else if (type === "crystal") {
     for (let k = -1; k < 2; k++) {
       const g = new T.CylinderGeometry(0.51, 0.87, 3.7, 5);
@@ -326,24 +320,24 @@ export function prop(type) {
       );
     }
   } else if (type === "cloud") {
-    for (let i = 0; i < 9; i++)
+    for (let i = 0; i < 6; i++)
       gem(
-        i % 3 ? 0xd4eaff : white,
-        3 + (i % 3),
-        2 + ((i * 3) % 4),
-        3.6,
-        Math.sin(i * 2.4) * 4,
-        Math.cos(i * 4) * 1.7,
-        Math.cos(i * 2.4) * 3,
+        i % 2 ? 0xd4eaff : white,
+        3.2 + (i % 3),
+        2.1 + ((i * 2) % 3),
+        3.8,
+        Math.sin(i * 1.05) * 4.1,
+        Math.cos(i * 2.1) * 1.6,
+        Math.cos(i * 1.05) * 3.1,
       );
   } else if (type === "shard") {
-    band(0x302765, 2.93, 0.05, 9, 0, -4, 0, 6);
-    band(0x554097, 3.78, 2.93, 2, 0, 1.5, 0, 6);
-    band(0x48d6ff, 3.9, 3.78, 0.45, 0, 2.73, 0, 6);
+    band(0x302765, 2.93, 0.05, 9, 0, -4, 0, 5);
+    band(0x554097, 3.78, 2.93, 2, 0, 1.5, 0, 5);
+    band(0x48d6ff, 3.9, 3.78, 0.45, 0, 2.73, 0, 5);
     gem(white, 4.31, 0.7, 4.24, 0, 3, 0);
   } else if (type === "peak") {
     // A broad alpine summit: rock below, snow above.
-    const g = new T.ConeGeometry(17, 30, 13, 7).toNonIndexed(),
+    const g = new T.ConeGeometry(17, 30, 9, 4).toNonIndexed(),
       p = g.attributes.position;
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i),
@@ -369,15 +363,15 @@ export function prop(type) {
     }
   } else if (type === "basalt" || type === "lavarock" || type === "boulder") {
     // Hexagonal columns, like a giant's causeway, with heat in the joints.
-    const n = type === "basalt" ? 11 : type === "boulder" ? 15 : 7,
-      spread = type === "lavarock" ? 0.42 : type === "boulder" ? 0.72 : 1.12;
+    const n = type === "basalt" ? 7 : type === "boulder" ? 9 : 5,
+      spread = type === "lavarock" ? 0.5 : type === "boulder" ? 0.85 : 1.32;
     for (let j = 0; j < n; j++) {
       const a = j * 2.4,
         r = Math.sqrt(j) * spread,
-        w = spread * 0.95,
+        w = spread * 0.98,
         h =
           type === "lavarock"
-            ? 2.5 - j * 0.24
+            ? 2.5 - j * 0.3
             : (type === "boulder" ? 5.2 : 9.5) * (1 - j / (n * 1.25)) +
               Math.sin(j * 5) * 0.8;
       band(
@@ -388,7 +382,7 @@ export function prop(type) {
         r * Math.sin(a),
         h / 2 - 0.6,
         r * Math.cos(a),
-        6,
+        5,
       );
       if (j % 3 === 1 || type === "lavarock")
         band(
@@ -399,7 +393,7 @@ export function prop(type) {
           r * Math.sin(a),
           h * 0.42,
           r * Math.cos(a),
-          6,
+          5,
         );
       if (j % 4 === 0)
         band(
@@ -410,7 +404,7 @@ export function prop(type) {
           r * Math.sin(a),
           h - 0.55,
           r * Math.cos(a),
-          6,
+          5,
         );
     }
   } else if (/^cap\d$/.test(type) || type === "stump" || type === "bouncer") {
@@ -425,37 +419,37 @@ export function prop(type) {
       r = pad ? 1.75 : fat ? 3 : 3.1,
       foot = pad ? 0.8 : fat ? 1.25 : 0.62;
     const bend = (y) => (pad || fat ? 0 : 0.7 * Math.sin((y / stem) * 1.7));
-    for (let j = 0; j < 5; j++) {
-      const y = (j * stem) / 5,
-        a = foot * (1.25 - j * 0.12);
+    for (let j = 0; j < 3; j++) {
+      const y = (j * stem) / 3,
+        a = foot * (1.25 - j * 0.19);
       band(
         j % 2 ? 0xc9c4e4 : 0xb4b0d6,
-        a * 0.9,
+        a * 0.88,
         a,
-        stem / 5 + 0.05,
+        stem / 3 + 0.05,
         bend(y),
-        y + stem / 10,
+        y + stem / 6,
         0,
-        8,
+        6,
       );
     }
     const top = bend(stem),
       hgt = pad ? 0.62 : fat ? 1.9 : 1.75;
     const dome = [];
-    for (let j = 0; j <= 6; j++) {
-      const a = (j / 6) * pi * 0.5;
+    for (let j = 0; j <= 4; j++) {
+      const a = (j / 4) * pi * 0.5;
       dome.push(
         new T.Vector2(Math.max(0.001, r * Math.cos(a)), hgt * Math.sin(a)),
       );
     }
-    add(new T.LatheGeometry(dome, 14), hue, top, stem, 0);
+    add(new T.LatheGeometry(dome, 9), hue, top, stem, 0);
     // Glowing gills under the cap.
     add(
       new T.CylinderGeometry(
         r * 0.99,
         foot * 0.8,
         pad ? 0.16 : 0.6,
-        14,
+        9,
         1,
         true,
       ),
@@ -465,17 +459,17 @@ export function prop(type) {
       0,
     );
     add(
-      new T.TorusGeometry(r * 0.985, pad ? 0.09 : 0.11, 5, 16),
+      new T.TorusGeometry(r * 0.985, pad ? 0.09 : 0.11, 4, 10),
       0xfff2a8,
       top,
       stem,
       0,
       pi / 2,
     );
-    for (let j = 0; j < 7; j++) {
+    for (let j = 0; j < 5; j++) {
       const a = j * 2.4,
-        b = 0.3 + 0.95 * Math.sqrt(j / 7),
-        q = r * (0.12 + 0.035 * (j % 3));
+        b = 0.32 + 0.9 * Math.sqrt(j / 5),
+        q = r * (0.13 + 0.035 * (j % 2));
       gem(
         0xdffff2,
         q,
@@ -487,9 +481,9 @@ export function prop(type) {
       );
     }
   } else if (type === "puff") {
-    for (let j = 0; j < 5; j++) {
-      const a = j * 1.26,
-        h = 1.05 + 0.3 * (j % 3);
+    for (let j = 0; j < 4; j++) {
+      const a = j * 1.57,
+        h = 1.05 + 0.3 * (j % 2);
       band(
         0x4b2a86,
         0.2,
@@ -498,7 +492,7 @@ export function prop(type) {
         0.66 * Math.sin(a),
         h / 2,
         0.66 * Math.cos(a),
-        8,
+        5,
       );
       gem(
         j % 2 ? 0xff5bd0 : 0xffb02e,
@@ -510,15 +504,15 @@ export function prop(type) {
         0.66 * Math.cos(a),
       );
     }
-    band(0x5b349c, 0.32, 0.52, 1.8, 0, 0.9, 0, 9);
+    band(0x5b349c, 0.32, 0.52, 1.8, 0, 0.9, 0, 6);
     gem(0xff3f86, 0.68, 0.72, 0.68, 0, 2.12, 0);
   } else if (type === "arch5" || type === "arch6") {
     const lava = type === "arch5";
-    for (let j = 0; j <= 16; j++) {
-      const a = (j / 16) * pi,
-        r = 1.85 + 1.25 * Math.abs(Math.cos(a)) + 0.35 * Math.sin(j * 2.7);
+    for (let j = 0; j <= 10; j++) {
+      const a = (j / 10) * pi,
+        r = 2.0 + 1.25 * Math.abs(Math.cos(a)) + 0.35 * Math.sin(j * 2.7);
       add(
-        new T.DodecahedronGeometry(r, 0).scale(1, 1, 1.15),
+        new T.OctahedronGeometry(r * 1.06, 0).scale(1.05, 1.0, 1.15),
         lava
           ? [0x3c3242, 0x4d4150, 0x2f2836][j % 3]
           : [0x35265c, 0x2a4a5e, 0x452c70][j % 3],
@@ -538,7 +532,7 @@ export function prop(type) {
               12.4 * Math.cos(a),
               10.4 * Math.sin(a) - 1.4,
               1.3,
-              5,
+              4,
             )
           : gem(
               j % 4 === 1 ? 0x21e6bd : 0xef48d2,
@@ -553,16 +547,16 @@ export function prop(type) {
   } else if (type.startsWith("colossus")) {
     landmark(+type.at(-1), { add, box, cyl, gem, band, sides });
   } else if (type === "pine") {
-    cyl(wood, 0.18, 1, 0, 0.5, 0);
-    for (let i = 0; i < 4; i++) {
-      let r = 1.66 - i * 0.31,
-        y = 1.68 + i * 1.12;
-      add(new T.CylinderGeometry(0.13, r, 2.26, 8), 0x235757, 0, y, 0);
+    band(wood, 0.18, 0.22, 1.05, 0, 0.5, 0, 5);
+    for (let i = 0; i < 3; i++) {
+      let r = 1.68 - i * 0.42,
+        y = 1.75 + i * 1.38;
+      add(new T.CylinderGeometry(0.14, r, 2.35, 6), 0x235757, 0, y, 0);
       add(
-        new T.CylinderGeometry(0.016, r * 0.9, 2.09, 8),
+        new T.CylinderGeometry(0.02, r * 0.9, 2.12, 6),
         white,
         0,
-        y + 0.38,
+        y + 0.4,
         0,
       );
     }
@@ -572,7 +566,7 @@ export function prop(type) {
     for (let k of sides) {
       box(0xff6811, 0.16, 0.25, 4.3, 1.43 * k, 0.69, 0, 0.322);
       box(dark, 0.16, 1.34, 0.2, 1.39 * k, 0.62, -1.95);
-      for (let z of [-1.15, 0.05, 1.25]) {
+      for (let z of [-1.0, 0.7]) {
         let g = new T.BoxGeometry(1.38, 0.036, 0.51)
           .rotateY(-k * 0.46)
           .rotateX(0.322);
@@ -580,11 +574,20 @@ export function prop(type) {
       }
     }
   } else if (type === "coin") {
-    band(0xf5820b, 0.42, 0.42, 0.14, 0, 0, 0, 10);
+    // Crisp 8-sided beveled gold coin with raised double-sided star (~92 tris)
+    band(0xf5820b, 0.42, 0.42, 0.14, 0, 0, 0, 8);
     pieces.at(-1).rotateX(pi / 2);
+    const s = new T.Shape();
+    for (let j = 0; j < 10; j++) {
+      let a = (j * pi) / 5,
+        r = j % 2 ? 0.145 : 0.278;
+      s[j ? "lineTo" : "moveTo"](Math.sin(a) * r, Math.cos(a) * r);
+    }
+    s.closePath();
+    const starBase = new T.ShapeGeometry(s);
     for (let k of sides) {
       add(
-        new T.CircleGeometry(0.37, 10),
+        new T.CircleGeometry(0.375, 8),
         0xffbb00,
         0,
         0,
@@ -592,16 +595,8 @@ export function prop(type) {
         0,
         k > 0 ? 0 : pi,
       );
-      add(new T.TorusGeometry(0.377, 0.043, 4, 10), 0xffdf36, 0, 0, 0.071 * k);
-      let s = new T.Shape();
-      for (let j = 0; j < 10; j++) {
-        let a = (j * pi) / 5,
-          r = j % 2 ? 0.145 : 0.276;
-        s[j ? "lineTo" : "moveTo"](Math.sin(a) * r, Math.cos(a) * r);
-      }
-      s.closePath();
       add(
-        new T.ShapeGeometry(s),
+        starBase.clone(),
         0xfff582,
         0,
         0,
@@ -610,6 +605,7 @@ export function prop(type) {
         k > 0 ? 0 : pi,
       );
     }
+    starBase.dispose();
   } else if (type === "barrier") {
     for (let k of sides) {
       box(wood, 0.18, 1.28, 0.24, k * 1.04, 0.56, 0);
@@ -624,36 +620,37 @@ export function prop(type) {
     box(red, 2.96, 0.65, 1.25, 0, 1.13, 0);
     box(0x203552, 1.52, 1.4, 1.35, -0.49, 1.79, 0);
     box(0x4587b5, 1.4, 0.91, 1.395, -0.49, 1.93, 0);
-    box(dark, 0.1, 1, 1.41, -0.43, 1.86, 0);
     box(red, 1.8, 0.17, 1.65, -0.49, 2.54, 0);
     box(white, 1.88, 0.13, 1.72, -0.49, 2.68, 0);
-    cyl(gold, 0.14, 0.24, -0.49, 2.85, 0);
-    cyl(dark, 0.08, 0.82, 0.93, 1.75, -0.35);
+    band(gold, 0.14, 0.14, 0.24, -0.49, 2.85, 0, 5);
+    band(dark, 0.08, 0.08, 0.82, 0.93, 1.75, -0.35, 5);
     for (let k of sides) {
       let r = k < 0 ? 0.79 : 0.55;
-      cyl(0x15243b, r, 2.06, k * 0.98, r, 0, pi / 2);
+      add(
+        new T.CylinderGeometry(r, r, 2.06, 8),
+        0x15243b,
+        k * 0.98,
+        r,
+        0,
+        pi / 2,
+      );
       for (let j of sides) {
-        cyl(gold, r * 0.59, 0.09, k * 0.98, r, 1.04 * j, pi / 2);
-        cyl(wood, r * 0.23, 0.1, k * 0.98, r, 1.08 * j, pi / 2);
+        add(
+          new T.CylinderGeometry(r * 0.59, r * 0.59, 0.09, 6),
+          gold,
+          k * 0.98,
+          r,
+          1.04 * j,
+          pi / 2,
+        );
         box(0xfff76b, 0.1, 0.23, 0.26, 1.51, 1.32, j * 0.42);
       }
     }
   } else if (type === "chimney") {
     box(dark, 2.18, 0.24, 1.83, 0, 0.09, 0);
     box(0xaa4736, 1.94, 2.7, 1.56, 0, 1.36, 0);
-    for (let j = 0; j < 8; j++) {
-      box(0xe19a76, 1.96, 0.034, 1.58, 0, 0.32 * j + 0.27, 0);
-      for (let x = -0.9; x < 0.7; x += 0.67)
-        box(
-          0xe19a76,
-          0.038,
-          0.32,
-          0.03,
-          x + 0.3 * (j % 2),
-          0.32 * j + 0.43,
-          0.78,
-        );
-    }
+    for (let j = 0; j < 4; j++)
+      box(0xe19a76, 1.96, 0.055, 1.58, 0, 0.62 * j + 0.42, 0);
     box(dark, 2.31, 0.23, 1.95, 0, 2.78, 0);
     box(white, 2.4, 0.16, 2, 0, 2.96, 0);
   } else if (type === "fence") {
@@ -664,62 +661,54 @@ export function prop(type) {
     for (let y of [0.52, 1.04]) box(0xc57439, 4.45, 0.22, 0.14, 0, y, 0.15);
     box(white, 4.48, 0.081, 0.18, 0, 1.17, 0.15);
   } else if (type === "flag") {
-    cyl(dark, 0.058, 3.55, 0, 1.32, 0);
-    cyl(red, 0.065, 0.6, 0, 0.69, 0);
+    band(dark, 0.058, 0.058, 3.55, 0, 1.32, 0, 5);
+    band(red, 0.065, 0.065, 0.6, 0, 0.69, 0, 5);
     box(red, 0.73, 1.89, 0.065, 0.39, 2.12, 0);
     for (let a of [-1, 1])
       box(white, 0.43, 0.15, 0.08, 0.39 + 0.14 * a, 2.08, 0, 0, 0, -a * 0.74);
   } else if (type === "balloon") {
-    for (let j = 0; j < 10; j++) {
-      let pts = [
-        [0.38, 0],
-        [0.6, 0.8],
-        [1.9, 2.42],
-        [2.36, 3.67],
-        [2.24, 4.57],
-        [1.86, 5.38],
-        [1.18, 5.9],
-        [0.48, 6.12],
-        [0, 6.15],
-      ];
+    const pts = [
+      [0.38, 0],
+      [0.85, 1.2],
+      [2.15, 2.8],
+      [2.34, 4.1],
+      [1.75, 5.4],
+      [0.85, 6.0],
+      [0, 6.15],
+    ];
+    for (let j = 0; j < 8; j++) {
       let g = new T.LatheGeometry(
         pts.map((p) => new T.Vector2(...p)),
-        2,
-        (j * pi) / 5,
-        pi / 5,
+        1,
+        (j * pi) / 4,
+        pi / 4,
       );
       add(g, j % 2 ? 0xfff0ae : 0xfe3313, 0, 0, 0);
     }
-    cyl(wood, 0.55, 0.68, 0, -1.32, 0);
-    for (let k of sides) cyl(dark, 0.038, 1, k * 0.39, -0.52, 0);
+    band(wood, 0.55, 0.55, 0.68, 0, -1.32, 0, 6);
+    for (let k of sides) band(dark, 0.038, 0.038, 1, k * 0.39, -0.52, 0, 4);
   } else if (type === "kitchen") {
     for (let k of sides) {
       box(0xcbe0eb, 0.22, 8, 24, 6.8 * k, 3.8, 0);
-      for (let j = -2; j <= 2; j++) {
-        let z = j * 4.72;
-        box(0x48708b, 0.33, 0.16, 4.63, 6.6 * k, 3, z);
-        box(0x5281a0, 0.33, 1.86, 4.63, 6.6 * k, 4.17, z);
+      for (let j = -1; j <= 1; j++) {
+        let z = j * 7.2;
+        box(0x48708b, 0.33, 0.18, 6.8, 6.6 * k, 3, z);
+        box(0x5281a0, 0.33, 1.86, 6.8, 6.6 * k, 4.17, z);
         for (let q of [-1, 1]) {
-          box(0xb1deef, 0.36, 1.71, 2.14, 6.6 * k, 4.18, z + q * 1.12);
-          box(0x9eb0bc, 1.19, 1.4, 2.22, 6.04 * k, 0.67, z + q * 1.12);
-          box(dark, 0.09, 0.105, 1.22, 5.43 * k, 1.12, z + q * 1.12);
+          box(0xb1deef, 0.36, 1.71, 3.1, 6.6 * k, 4.18, z + q * 1.62);
+          box(0x9eb0bc, 1.19, 1.4, 3.18, 6.04 * k, 0.67, z + q * 1.62);
         }
-        box(wood, 1.54, 0.18, 4.7, 6, 1.44, z);
-        for (let q = 0; q < 4; q++)
-          cyl(white, 0.48, 0.083, 5.9 * k, 1.57 + q * 0.09, z - 1.38);
-        cyl(0x415570, 0.53, 0.72, 6 * k, 1.89, z + 0.31);
-        cyl(0x95b0bd, 0.58, 0.1, 6 * k, 2.26, z + 0.31);
-        cyl(dark, 0.11, 0.12, 6 * k, 2.35, z + 0.31);
-        box(dark, 0.13, 0.13, 1.49, 6 * k, 2.1, z + 0.31);
-        cyl(dark, 0.034, 2.2, 2.4 * k, 6.68, z);
+        box(wood, 1.54, 0.18, 6.9, 6, 1.44, z);
+        band(0x415570, 0.53, 0.53, 0.72, 6 * k, 1.89, z + 0.31, 6);
+        band(dark, 0.034, 0.034, 2.2, 2.4 * k, 6.68, z, 4);
         add(
-          new T.CylinderGeometry(0.15, 0.78, 0.54, 10),
+          new T.CylinderGeometry(0.15, 0.78, 0.54, 6),
           0x176f72,
           2.4 * k,
           5.59,
           z,
         );
-        cyl(0xffea93, 0.67, 0.09, 2.4 * k, 5.29, z);
+        band(0xffea93, 0.67, 0.67, 0.09, 2.4 * k, 5.29, z, 6);
       }
       box(0x8d462c, 14, 0.6, 0.45, 0, 7.46, k * 11.95);
       box(white, 14.4, 0.27, 0.6, 0, 7.9, k * 11.95);
@@ -735,30 +724,25 @@ export function prop(type) {
     for (let y of [-4.65, -1.33, 2]) {
       box(white, 7.99, 0.21, 8.2, 0, y, 0);
       for (let k of sides)
-        for (let i of [-2.63, 0, 2.63]) {
-          box(dark, 1.41, 1.99, 0.14, i, y + 1.62, 4.02 * k);
+        for (let i of [-2.4, 2.4]) {
           box(
             (y + i + 9) % 3 < 1.4 ? 0xffbb49 : 0x5389b0,
-            1.19,
-            1.72,
-            0.17,
+            1.35,
+            1.8,
+            0.18,
             i,
             y + 1.62,
             4.03 * k,
           );
-          box(white, 0.09, 1.9, 0.19, i, y + 1.62, 4.04 * k);
-          box(white, 1.62, 0.12, 0.3, i, y + 0.65, 4.04 * k);
-          box(dark, 0.14, 2, 1.41, 3.91 * k, y + 1.62, i);
           box(
             (i - y + 8) % 3 < 1.2 ? 0xffbf64 : 0x46779a,
-            0.17,
-            1.73,
-            1.19,
+            0.18,
+            1.8,
+            1.35,
             3.93 * k,
             y + 1.62,
             i,
           );
-          box(white, 0.29, 0.11, 1.58, 3.94 * k, y + 0.65, i);
         }
     }
     box(dark, 8.38, 0.32, 8.55, 0, 5.46, 0);
@@ -773,18 +757,14 @@ export function prop(type) {
     "barrier",
     "tractor",
     "chimney",
-    "fence",
-    "flag",
-    "pine",
+    "bouncer",
     "cactus",
     "buoy",
-    "bouncer",
-    "puff",
     "lavarock",
-    "island",
+    "puff",
   ]);
   mesh.castShadow = castTypes.has(type);
-  mesh.receiveShadow = !type.startsWith("colossus") && type !== "peak" && type !== "cloud" && type !== "coin";
+  mesh.receiveShadow = !type.startsWith("colossus") && type !== "peak" && type !== "cloud" && type !== "coin" && type !== "flag" && type !== "fence";
   if (type === "coin") {
     mesh.material = paint.clone();
     mesh.material.emissive.set(0x924300);

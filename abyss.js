@@ -265,7 +265,7 @@ function bankHeight(x, z) {
 // 1. Flanking Seabed Terrain & Caustics Ribbons
 // ---------------------------------------------------------------------------
 function buildTerrain(kit, group) {
-  const segZ = 76;
+  const segZ = 44;
   const xStops = [
     6.05, 7.2, 8.8, 10.8, 13.4, 16.6, 20.5, 25.5, 31.5, 38.5, 46.5,
   ];
@@ -568,7 +568,7 @@ function addCoralCluster(kit, x, z, scale, rng) {
       const h = (1.4 + rng() * 1.3) * scale;
       kit.add(
         "smooth",
-        new T.CylinderGeometry(0.06 * scale, 0.18 * scale, h, 6),
+        new T.CylinderGeometry(0.06 * scale, 0.18 * scale, h, 5),
         cLo,
         x + cos(ang) * 0.28 * scale,
         y + h * 0.45,
@@ -583,7 +583,7 @@ function addCoralCluster(kit, x, z, scale, rng) {
       );
       kit.add(
         "emissive",
-        new T.SphereGeometry(0.11 * scale, 6, 5),
+        new T.SphereGeometry(0.11 * scale, 5, 3),
         cHi,
         x + cos(ang) * (0.28 * scale + sin(tilt) * h * 0.48),
         y + h * 0.9,
@@ -608,7 +608,7 @@ function addCoralCluster(kit, x, z, scale, rng) {
       const oz = (rng() - 0.5) * 0.45 * scale;
       kit.add(
         "smooth",
-        new T.CylinderGeometry(r * 0.3, r * 0.18, 0.55 * scale, 6),
+        new T.CylinderGeometry(r * 0.3, r * 0.18, 0.55 * scale, 5),
         cLo,
         x + ox,
         py - 0.28 * scale,
@@ -616,7 +616,7 @@ function addCoralCluster(kit, x, z, scale, rng) {
       );
       kit.add(
         "smooth",
-        new T.CylinderGeometry(r, r * 0.72, 0.2 * scale, 10),
+        new T.CylinderGeometry(r, r * 0.72, 0.2 * scale, 7),
         cLo,
         x + ox,
         py,
@@ -642,7 +642,7 @@ function addCoralCluster(kit, x, z, scale, rng) {
       const pz = z + sin(ang) * d;
       kit.add(
         "smooth",
-        new T.CylinderGeometry(r * 1.15, r * 0.85, h, 8),
+        new T.CylinderGeometry(r * 1.15, r * 0.85, h, 6),
         cLo,
         px,
         y + h * 0.5,
@@ -657,7 +657,7 @@ function addCoralCluster(kit, x, z, scale, rng) {
       );
       kit.add(
         "emissive",
-        new T.CylinderGeometry(r * 0.78, r * 0.65, 0.12 * scale, 8),
+        new T.CylinderGeometry(r * 0.78, r * 0.65, 0.12 * scale, 5),
         cHi,
         px,
         y + h + 0.02,
@@ -715,15 +715,15 @@ function buildKelp(group, rng) {
   // Build one lush stylized kelp frond: tapered wavy ribbon stem + 7 leaf blades.
   const parts = [];
   const height = 12.0;
-  const stem = new T.CylinderGeometry(0.05, 0.14, height, 4, 4);
+  const stem = new T.CylinderGeometry(0.05, 0.14, height, 3, 2);
   stem.translate(0, height * 0.5, 0);
   parts.push(toNonIdx(stem));
   stem.dispose();
 
-  for (let i = 1; i <= 5; i++) {
-    const ly = (i / 5.8) * height;
+  for (let i = 1; i <= 4; i++) {
+    const ly = (i / 4.8) * height;
     const side = i % 2 === 0 ? 1 : -1;
-    const leaf = new T.PlaneGeometry(1.1 * (1.12 - i * 0.08), 2.1, 1, 1);
+    const leaf = new T.PlaneGeometry(1.25 * (1.12 - i * 0.08), 2.35, 1, 1);
     const p = leaf.attributes.position;
     for (let k = 0; k < p.count; k++) {
       const lx = p.getX(k);
@@ -1334,13 +1334,13 @@ function buildFish(group, rng) {
   const fishGeo = mergeGeometries(parts, false);
   for (const g of parts) g.dispose();
 
-  const TOTAL_FISH = 124;
+  const TOTAL_FISH = 90;
   const schools = [
-    { zBase: -16, xOff: -3.2, yBase: 3.6, rX: 5.5, rY: 1.9, rZ: 10, count: 25, color: 0xffaa38, speed: 0.72, dir: 1 },
-    { zBase: -52, xOff: 3.8, yBase: 4.5, rX: 6.2, rY: 2.3, rZ: 12, count: 25, color: 0x38d8ff, speed: 0.65, dir: -1 },
-    { zBase: -96, xOff: 0.0, yBase: 5.2, rX: 7.4, rY: 2.6, rZ: 14, count: 26, color: 0xffdf55, speed: 0.78, dir: 1 },
-    { zBase: -136, xOff: -3.0, yBase: 4.8, rX: 6.8, rY: 2.4, rZ: 13, count: 24, color: 0x62f5c8, speed: 0.82, dir: -1 },
-    { zBase: -168, xOff: 2.2, yBase: 5.6, rX: 6.2, rY: 2.5, rZ: 12, count: 24, color: 0xff6b96, speed: 0.88, dir: 1 },
+    { zBase: -16, xOff: -3.2, yBase: 3.6, rX: 5.5, rY: 1.9, rZ: 10, count: 18, color: 0xffaa38, speed: 0.72, dir: 1 },
+    { zBase: -52, xOff: 3.8, yBase: 4.5, rX: 6.2, rY: 2.3, rZ: 12, count: 18, color: 0x38d8ff, speed: 0.65, dir: -1 },
+    { zBase: -96, xOff: 0.0, yBase: 5.2, rX: 7.4, rY: 2.6, rZ: 14, count: 18, color: 0xffdf55, speed: 0.78, dir: 1 },
+    { zBase: -136, xOff: -3.0, yBase: 4.8, rX: 6.8, rY: 2.4, rZ: 13, count: 18, color: 0x62f5c8, speed: 0.82, dir: -1 },
+    { zBase: -168, xOff: 2.2, yBase: 5.6, rX: 6.2, rY: 2.5, rZ: 12, count: 18, color: 0xff6b96, speed: 0.88, dir: 1 },
   ];
 
   // Per-fish state arrays (flat typed arrays => zero GC pressure).
@@ -1542,14 +1542,14 @@ function buildFish(group, rng) {
 // 8. Bioluminescent Pulsing Jellyfish (Instanced bells + flowing tentacles)
 // ---------------------------------------------------------------------------
 function buildJellyfish(group, rng) {
-  const COUNT = 18;
+  const COUNT = 12;
   // Bell dome geometry.
-  const bellGeo = new T.SphereGeometry(0.95, 8, 5, 0, TAU, 0, PI * 0.62);
-  // Flowing 6-ribbon tentacle skirt hanging downward (mobile-lean segments).
+  const bellGeo = new T.SphereGeometry(0.95, 6, 4, 0, TAU, 0, PI * 0.62);
+  // Flowing 4-ribbon tentacle skirt hanging downward (mobile-lean segments).
   const tParts = [];
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * TAU;
-    const rib = new T.CylinderGeometry(0.055, 0.015, 2.8, 3, 3);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * TAU;
+    const rib = new T.CylinderGeometry(0.06, 0.015, 2.8, 3, 2);
     rib.translate(cos(a) * 0.38, -1.35, sin(a) * 0.38);
     tParts.push(toNonIdx(rib));
     rib.dispose();
@@ -1948,7 +1948,7 @@ function buildKrakenArch(group) {
       }
     `,
   });
-  const mantle = new T.Mesh(new T.SphereGeometry(4.2, 10, 8), mantleMat);
+  const mantle = new T.Mesh(new T.SphereGeometry(4.2, 8, 6), mantleMat);
   mantle.scale.set(1.22, 1.48, 0.96);
   mantle.position.set(0, 22.8, z);
   krakenRoot.add(mantle);
@@ -2000,8 +2000,8 @@ function buildKrakenArch(group) {
   for (let ti = 0; ti < tentConfigs.length; ti++) {
     const cfg = tentConfigs[ti];
     const curve = new T.CatmullRomCurve3(cfg.pts.map((p) => new T.Vector3(p[0], p[1], p[2])));
-    const segs = 16;
-    const radSegs = 6;
+    const segs = 11;
+    const radSegs = 5;
     const baseTube = new T.TubeGeometry(curve, segs, 1.0, radSegs, false);
     const pos = baseTube.attributes.position;
     const uv = baseTube.attributes.uv;
@@ -2041,11 +2041,11 @@ function buildKrakenArch(group) {
     tentParts.push(nonIdx);
 
     // Luminous suction cups along the inner side facing the corridor!
-    for (let k = 2; k <= 12; k += 2) {
+    for (let k = 2; k <= 12; k += 3) {
       const u = k / 13.5;
       curve.getPointAt(u, vTmp);
       const r = lerp(cfg.r0, cfg.r1, pow(u, 0.85));
-      const cup = new T.SphereGeometry(r * 0.24, 5, 4).toNonIndexed();
+      const cup = new T.SphereGeometry(r * 0.24, 4, 3).toNonIndexed();
       // Nudge cup inward toward centerline & forward toward viewer.
       cup.translate(vTmp.x - cfg.side * r * 0.85, vTmp.y, vTmp.z + r * 0.48);
       const cCount = cup.attributes.position.count;
@@ -2137,7 +2137,7 @@ function buildKrakenArch(group) {
     mantle.scale.set(1.22 + sin(t * 1.35) * 0.05, 1.48 - sin(t * 1.35) * 0.06, 0.96);
   }
 
-  return { update };
+  return { update, krakenRoot };
 }
 
 // ---------------------------------------------------------------------------
@@ -2157,7 +2157,7 @@ function buildExitGeyser(kit, group) {
     // Glowing molten crater core inside rim
     kit.add("emissive", new T.CylinderGeometry(0.76, 0.65, 0.35, 8), 0xff822b, v.x, by + v.h - 0.12, v.z, 0, 0, 0, 1, 1, 1, null, 1.55);
 
-    const jetGeo = new T.CylinderGeometry(3.2, 0.72, 26.0, 12, 6, true);
+    const jetGeo = new T.CylinderGeometry(3.2, 0.72, 26.0, 8, 3, true);
     jetGeo.translate(v.x, by + v.h - 0.1 + 13.0, v.z);
     const non = toNonIdx(jetGeo);
     jetGeo.dispose();
@@ -2225,7 +2225,7 @@ function buildExitGeyser(kit, group) {
     toneMapped: false,
   });
   for (let i = 0; i < 3; i++) {
-    const r = new T.Mesh(new T.TorusGeometry(6.8 - i * 1.1, 0.2, 6, 32), ringMat);
+    const r = new T.Mesh(new T.TorusGeometry(6.8 - i * 1.1, 0.2, 4, 18), ringMat);
     r.position.set(0, 17.5 + i * 3.8, -203);
     r.rotation.x = PI * 0.5;
     group.add(r);
@@ -2242,7 +2242,7 @@ function buildExitGeyser(kit, group) {
     }
   }
 
-  return { update, vents };
+  return { update, vents, jetMesh, exitRings };
 }
 
 // ---------------------------------------------------------------------------
@@ -2371,7 +2371,7 @@ function buildLightAndCanopy(group, rng) {
 // ---------------------------------------------------------------------------
 function buildAtmosphereParticles(group, rng, vents) {
   // A. Glossy Translucent Rising Bubbles (ambient + whale wake + geyser burst!)
-  const BUB_COUNT = 96;
+  const BUB_COUNT = 60;
   const bubGeo = new T.OctahedronGeometry(0.18, 0);
   const bubMat = new T.MeshBasicMaterial({
     color: new T.Color(0.78, 0.98, 1.08),
@@ -2402,7 +2402,7 @@ function buildAtmosphereParticles(group, rng, vents) {
   }
 
   // B. Drifting Treasure Glint Diamonds around the shipwreck chests!
-  const SPARK_COUNT = 42;
+  const SPARK_COUNT = 28;
   const sparkGeo = new T.OctahedronGeometry(0.14, 0);
   const sparkMat = new T.MeshBasicMaterial({
     color: new T.Color(1.45, 1.25, 0.45),
@@ -2434,7 +2434,7 @@ function buildAtmosphereParticles(group, rng, vents) {
   }
 
   // C. Marine Snow / Bioluminescent Plankton Motes (1 Points draw call).
-  const MOTE_COUNT = 280;
+  const MOTE_COUNT = 180;
   const mPos = new Float32Array(MOTE_COUNT * 3);
   const mPhase = new Float32Array(MOTE_COUNT);
   for (let i = 0; i < MOTE_COUNT; i++) {
@@ -2573,11 +2573,14 @@ export function createAbyss() {
     ringB.rotation.z = -safeT * 0.72;
 
     // Living creatures & atmosphere
+    kraken.krakenRoot.visible = safeD > 55;
+    geyser.jetMesh.visible = safeD > 65;
+    for (let i = 0; i < geyser.exitRings.length; i++) geyser.exitRings[i].visible = safeD > 65;
     fish.update(safeD, safeT, safeDt, safeX, safeY);
     jellies.update(safeT);
     whale.update(safeD, safeT);
-    kraken.update(safeT);
-    geyser.update(safeT);
+    if (kraken.krakenRoot.visible) kraken.update(safeT);
+    if (geyser.jetMesh.visible) geyser.update(safeT);
     particles.update(safeT);
   }
 

@@ -111,8 +111,8 @@ function buildCloudPuffGeo(seed = 1, lobes = 4, flatBottom = 0.52) {
     const oz = i === 0 ? 0 : sin(ang) * spread * 0.85;
     const oy = i === 0 ? 0.22 : (rng() - 0.45) * 0.36;
 
-    // Mobile-efficient smooth cumulus lobe (5x3 = ~20 tris/lobe).
-    const g = new T.SphereGeometry(r, 5, 3);
+    // Mobile-efficient smooth cumulus lobe (4x3 = 16 tris/lobe).
+    const g = new T.SphereGeometry(r, 4, 3);
     const p = g.attributes.position;
     for (let k = 0; k < p.count; k++) {
       let vx = p.getX(k);
@@ -145,7 +145,7 @@ function buildCloudPuffGeo(seed = 1, lobes = 4, flatBottom = 0.52) {
 // 2. Miniature Farmland Below (Custom GLSL quilt + river + cloud shadows)
 // ---------------------------------------------------------------------------
 function createFarmlandLayer() {
-  const geo = new T.PlaneGeometry(390, 440, 26, 28);
+  const geo = new T.PlaneGeometry(390, 440, 18, 20);
   geo.rotateX(-PI / 2);
   // Subtle rolling valley hills underneath the cloud canyon.
   const pos = geo.attributes.position;
@@ -315,7 +315,7 @@ function createFarmlandLayer() {
   });
 
   const rng = makeRng(202612);
-  const houseCount = 120;
+  const houseCount = 72;
   const houses = new T.InstancedMesh(houseGeo, houseStdMat, houseCount);
   houses.frustumCulled = false;
   let placed = 0;
@@ -349,7 +349,7 @@ function createFarmlandLayer() {
 
   // Miniature valley tree clumps (1 InstancedMesh).
   const treeGeo = prepGeo(
-    new T.IcosahedronGeometry(1.0, 0).scale(1.15, 0.82, 1.15),
+    new T.OctahedronGeometry(1.0, 0).scale(1.22, 0.85, 1.22),
     (c, _x, y) => {
       c.setHex(y > 0.1 ? 0x458038 : 0x26522b);
     },
@@ -360,7 +360,7 @@ function createFarmlandLayer() {
     metalness: 0.0,
     fog: true,
   });
-  const treeCount = 160;
+  const treeCount = 88;
   const trees = new T.InstancedMesh(treeGeo, treeMat, treeCount);
   trees.frustumCulled = false;
   let tPlaced = 0;
@@ -400,7 +400,7 @@ function createFarmlandLayer() {
 // 3. Lower Cloud Sea Floor (GLSL billowing carpet with sunlit canyon parting)
 // ---------------------------------------------------------------------------
 function createCloudFloorLayer() {
-  const geo = new T.PlaneGeometry(460, 500, 32, 34);
+  const geo = new T.PlaneGeometry(460, 500, 20, 22);
   geo.rotateX(-PI / 2);
 
   const uniforms = {
@@ -554,7 +554,7 @@ function createCloudFloorLayer() {
 // 4. Sculpted Cumulus Puff Banks + Cloud Tunnel + Horizon Towers
 // ---------------------------------------------------------------------------
 function createCloudBanksAndTunnel() {
-  const puffGeo = buildCloudPuffGeo(1337, 4, 0.5);
+  const puffGeo = buildCloudPuffGeo(1337, 3, 0.5);
   const puffMat = new T.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.95,
@@ -590,14 +590,14 @@ function createCloudBanksAndTunnel() {
   }
 
   // (a) Mid-tier rolling cloud banks flanking the farmland canyon (y = -13..-28)
-  for (let i = 0; i < 88; i++) {
+  for (let i = 0; i < 64; i++) {
     const z = 42 - rng() * 305;
     const canyonX = sin(z * 0.022 + 0.4) * 24;
     const side = rng() > 0.5 ? 1 : -1;
     const band = 22 + rng() * 112;
     const x = canyonX + side * band;
     const y = -13.0 - rng() * 14.5 - max(0, 32 - band) * 0.15;
-    const sc = 5.4 + rng() * 8.6;
+    const sc = 6.2 + rng() * 9.0;
     const warm = rng() > 0.55 ? 0xfff8ee : rng() > 0.5 ? 0xeef5ff : 0xdbe8ff;
     pushPuff(x, y, z, sc * (1.1 + rng() * 0.4), sc * (0.68 + rng() * 0.35), sc * (1.0 + rng() * 0.4), rng() * TAU, warm);
   }
@@ -734,7 +734,7 @@ function createCloudBanksAndTunnel() {
 
   const group = new T.Group();
   group.add(clouds, beams);
-  return { group, beamUniforms };
+  return { group, beams, beamUniforms };
 }
 
 // ---------------------------------------------------------------------------
@@ -744,7 +744,7 @@ function buildFloatingIslandUnit(rng, radius, depth, hasWindmill, hasCottage, tr
   const parts = [];
 
   // (a) Inverted faceted craggy rock spire (warm terracotta-slate strata, cool bottom AO)
-  const spire = new T.ConeGeometry(radius, depth, 9, 5);
+  const spire = new T.ConeGeometry(radius, depth, 7, 3);
   spire.rotateX(PI); // point downward
   spire.translate(0, -depth * 0.5, 0);
   const sp = spire.attributes.position;
@@ -780,7 +780,7 @@ function buildFloatingIslandUnit(rng, radius, depth, hasWindmill, hasCottage, tr
 
   // (b) Stepped lush emerald grass cap overhanging the rock lip
   const capH = 0.95 + radius * 0.16;
-  const cap = new T.CylinderGeometry(radius * 1.04, radius * 1.09, capH, 10, 2);
+  const cap = new T.CylinderGeometry(radius * 1.04, radius * 1.09, capH, 8, 1);
   cap.translate(0, capH * 0.38, 0);
   const cp = cap.attributes.position;
   for (let i = 0; i < cp.count; i++) {
@@ -1548,15 +1548,15 @@ function buildBirdGeo() {
 }
 
 function createMigratingBirds() {
-  const BIRD_COUNT = 32;
+  const BIRD_COUNT = 24;
   const geo = buildBirdGeo();
   const phases = new Float32Array(BIRD_COUNT);
   const speeds = new Float32Array(BIRD_COUNT);
   const rng = makeRng(551199);
 
   const meta = [];
-  // Flock A (20 birds): sweeping V-skein soaring majestically above the route!
-  for (let i = 0; i < 20; i++) {
+  // Flock A (16 birds): sweeping V-skein soaring majestically above the route!
+  for (let i = 0; i < 16; i++) {
     const rank = i === 0 ? 0 : Math.ceil(i / 2);
     const side = i === 0 ? 0 : i % 2 === 1 ? -1 : 1;
     phases[i] = rng() * TAU;
@@ -1570,13 +1570,13 @@ function createMigratingBirds() {
       sc: i === 0 ? 1.38 : 1.05 + rng() * 0.28,
     });
   }
-  // Flock B (12 birds): circling thermals beside the left hero waterfall islands!
-  for (let i = 20; i < BIRD_COUNT; i++) {
+  // Flock B (8 birds): circling thermals beside the left hero waterfall islands!
+  for (let i = 16; i < BIRD_COUNT; i++) {
     phases[i] = rng() * TAU;
     speeds[i] = 5.4 + rng() * 1.1;
     meta.push({
       flock: 1,
-      ang0: ((i - 20) / 12) * TAU,
+      ang0: ((i - 16) / 8) * TAU,
       rad: 5.5 + rng() * 7.5,
       baseY: 5.5 + rng() * 9.5,
       sc: 0.85 + rng() * 0.3,
@@ -1722,7 +1722,7 @@ function createStormAndLightning() {
   const group = new T.Group();
 
   // Towering indigo-slate anvil stormcloud supercell (flanks + far horizon crest)
-  const stormPuffGeo = buildCloudPuffGeo(808, 3, 0.58);
+  const stormPuffGeo = buildCloudPuffGeo(808, 2, 0.58);
   const stormUniforms = {
     uFlashA: { value: 0 },
     uFlashB: { value: 0 },
@@ -1980,16 +1980,20 @@ export function createCloudsea() {
     const safeDt = Number.isFinite(dt) ? clamp(dt, 0, 0.1) : 0;
     clock = Number.isFinite(t) ? t : clock + safeDt;
 
-    farmland.uniforms.uTime.value = clock;
+    farmland.group.visible = safeD < 190;
+    banks.beams.visible = safeD > -20 && safeD < 155;
+    storm.group.visible = safeD > 45;
+
+    if (farmland.group.visible) farmland.uniforms.uTime.value = clock;
     cloudFloor.uniforms.uTime.value = clock;
     cloudFloor.veilUniforms.uTime.value = clock;
-    banks.beamUniforms.uTime.value = clock;
+    if (banks.beams.visible) banks.beamUniforms.uTime.value = clock;
     islands.wfUniforms.uTime.value = clock;
 
     islands.update(clock);
     train.update(safeD, clock);
     birds.update(safeD, clock);
-    storm.update(clock);
+    if (storm.group.visible) storm.update(clock);
   }
 
   function dispose() {

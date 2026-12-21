@@ -63,18 +63,18 @@ function kit() {
   const box = (c, k, w, h, d, ...p) =>
     add(new T.BoxGeometry(w, h, d), c, k, ...p);
   // A cylinder lying along the rails.
-  const barrel = (c, k, r, len, x, y, z, seg = 24, r2 = r) =>
+  const barrel = (c, k, r, len, x, y, z, seg = 8, r2 = r) =>
     add(
-      new T.CylinderGeometry(r2, r, len, seg).rotateZ(-PI / 2),
+      new T.CylinderGeometry(r2, r, len, Math.min(seg, 8)).rotateZ(-PI / 2),
       c,
       k,
       x,
       y,
       z,
     );
-  const gem = (c, k, w, h, d, x, y, z, detail = 1, rz = 0) =>
+  const gem = (c, k, w, h, d, x, y, z, detail = 0, rz = 0) =>
     add(
-      new T.IcosahedronGeometry(1, detail).scale(w, h, d),
+      new T.IcosahedronGeometry(1, 0).scale(w, h, d),
       c,
       k,
       x,
@@ -84,13 +84,13 @@ function kit() {
       0,
       rz,
     );
-  const ring = (c, k, r, w, x, y, z, ry = 0, seg = 24, arc = PI * 2) =>
-    add(new T.TorusGeometry(r, w, 5, seg, arc), c, k, x, y, z, 0, ry);
-  const turned = (c, k, points, x, y, z, seg = 18) =>
+  const ring = (c, k, r, w, x, y, z, ry = 0, seg = 8, arc = PI * 2) =>
+    add(new T.TorusGeometry(r, w, 3, Math.min(seg, 8), arc), c, k, x, y, z, 0, ry);
+  const turned = (c, k, points, x, y, z, seg = 7) =>
     add(
       new T.LatheGeometry(
         points.map((p) => new T.Vector2(...p)),
-        seg,
+        Math.min(seg, 7),
       ),
       c,
       k,
@@ -98,12 +98,12 @@ function kit() {
       y,
       z,
     );
-  const slab = (c, k, shape, depth, x, y, z, curve = 8) =>
+  const slab = (c, k, shape, depth, x, y, z, curve = 2) =>
     add(
       new T.ExtrudeGeometry(shape, {
         depth,
         bevelEnabled: false,
-        curveSegments: curve,
+        curveSegments: Math.min(curve, 2),
       }),
       c,
       k,
@@ -124,7 +124,7 @@ function kit() {
   // surface(y) can wrap the ornament round a boiler.
   function scroll(x, y, z, len, flip = 1, curl = 8.6, bend = false, surface) {
     const half = [[0, 0]],
-      n = 22;
+      n = 6;
     let px = 0,
       py = 0;
     for (let i = 0; i < n; i++) {
@@ -147,7 +147,7 @@ function kit() {
     add(
       new T.TubeGeometry(
         new T.CatmullRomCurve3(line),
-        46,
+        7,
         0.045 + len * 0.012,
         3,
       ),
@@ -158,7 +158,7 @@ function kit() {
   }
   // Rock with snow on every face that looks up.
   function crag(w, h, d, x, y, z, seed) {
-    const g = new T.IcosahedronGeometry(1, 2),
+    const g = new T.IcosahedronGeometry(1, 1),
       p = g.attributes.position;
     for (let i = 0; i < p.count; i++) {
       const a = p.getX(i),
@@ -613,7 +613,7 @@ function buildWheel() {
   for (let j = 0; j < 5; j++)
     k.box(RED, ENAMEL, 1.62, 0.085, 0.09, 0, 0, 0, 0, 0, (j * PI) / 5);
   k.add(
-    new T.CylinderGeometry(0.22, 0.22, 0.24, 12),
+    new T.CylinderGeometry(0.22, 0.22, 0.24, 7),
     GOLD,
     METAL,
     0,
@@ -715,7 +715,7 @@ function buildViaduct() {
   k.box(SNOW, MATTE, 170, 0.14, 6.16, 0, top + 0.37, 0);
   for (const z of [-1.35, 1.35])
     k.box(STEEL, METAL, 170, 0.17, 0.16, 0, DECK - 0.08, z);
-  for (let j = 0; j < 95; j++) {
+  for (let j = 0; j < 40; j++) {
     const x = -75.2 + j * 1.6;
     k.box(TRIM, MATTE, 0.5, 0.36, 0.42, x, top - 0.18, 2.68);
     if (j % 2 && abs(x) > 6)
@@ -794,7 +794,7 @@ function buildViaduct() {
     for (const z of [-3.9, 0, 3.9])
       k.box(TRIM, MATTE, 1.3, 1.3, 1.3, side * 80.7, 20.9, z);
     k.add(
-      new T.ShapeGeometry(arched(5.9, 8.4), 12).rotateY((-side * PI) / 2),
+      new T.ShapeGeometry(arched(5.9, 8.4), 5).rotateY((-side * PI) / 2),
       0x0b1322,
       MATTE,
       side * 79.97,
@@ -1080,10 +1080,12 @@ export function createExpress(scene) {
     rods.setColorAt(i, new T.Color(c)),
   );
   const steam = buildSteam(shared);
-  const solid = [viaduct, engine, coaches, wheels, rods];
+  const solid = [engine, coaches, wheels, rods];
+  viaduct.castShadow = false;
+  viaduct.receiveShadow = true;
   for (const m of solid) m.castShadow = m.receiveShadow = true;
   // Instanced bounds do not follow the train, and one site is always near.
-  for (const m of [...solid, steam.mesh]) m.frustumCulled = false;
+  for (const m of [viaduct, ...solid, steam.mesh]) m.frustumCulled = false;
   train.add(engine, coaches, wheels, rods);
   group.add(viaduct, train, steam.mesh);
   scene.add(group);

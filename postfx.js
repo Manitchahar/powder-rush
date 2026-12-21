@@ -1,9 +1,8 @@
 ﻿import * as T from "three";
-import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
-import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
-import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
-import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
+// The scene always renders straight to the canvas, so every biome keeps the free
+// native MSAA and one shader variant per material. Bloom is a small overlay that
+// is added on top, and only while something on screen should really glow.
 const DAY_EXPOSURE = 0.88;
 const GLOW_EXPOSURE = 1.06;
 const DAY_ENV = 0.18;
@@ -11,10 +10,15 @@ const GLOW_ENV = 0.38;
 const DAY_BLOOM = 0.05;
 const GLOW_BLOOM = 0.34;
 const MAX_BLOOM = 0.44;
-const DAY_THRESHOLD = 1.36;
-const GLOW_THRESHOLD = 0.9;
-const DAY_RADIUS = 0.32;
-const GLOW_RADIUS = 0.46;
+// Below this strength a frame is a single direct render with no extra pass.
+const BLOOM_CUTOFF = 0.08;
+// The overlay fades in from zero at the cutoff, so there is no visible switch.
+const BLOOM_GAIN = 3;
+// Display-space brightness where glow starts.
+const DAY_THRESHOLD = 0.93;
+const GLOW_THRESHOLD = 0.6;
+const DAY_RADIUS = 0.013;
+const GLOW_RADIUS = 0.021;
 
 function detectCoarse() {
   try {
@@ -31,17 +35,14 @@ function detectCoarse() {
 }
 
 function computeBloomSize(pxW, pxH, isCoarse) {
-  const scale = isCoarse ? 0.38 : 0.5;
-  const cap = isCoarse ? 512 : 640;
-  let bw = Math.max(1, Math.floor(Math.max(1, pxW) * scale));
-  let bh = Math.max(1, Math.floor(Math.max(1, pxH) * scale));
-  const maxDim = Math.max(bw, bh);
-  if (maxDim > cap) {
-    const k = cap / maxDim;
-    bw = Math.max(1, Math.floor(bw * k));
-    bh = Math.max(1, Math.floor(bh * k));
-  }
-  return [bw, bh];
+  const k = Math.min(
+    0.25,
+    (isCoarse ? 256 : 384) / Math.max(1, pxW, pxH),
+  );
+  return [
+    Math.max(1, Math.round(pxW * k)),
+    Math.max(1, Math.round(pxH * k)),
+  ];
 }
 
 function createEnvMap(renderer, scene) {
@@ -49,7 +50,6 @@ function createEnvMap(renderer, scene) {
   const disposables = [];
   try {
     pmrem = new T.PMREMGenerator(renderer);
-    pmrem.compileEquirectangularShader?.();
 
     const envScene = new T.Scene();
     envScene.background = new T.Color(0x9fd0ff);
@@ -76,6 +76,11 @@ function createEnvMap(renderer, scene) {
           vec3 rimDir = normalize(vec3(0.45, 0.32, -0.82));
           float rimDot = max(dot(normalize(vDir), rimDir), 0.0);
           col += vec3(0.72, 0.9, 1.0) * pow(rimDot, 10.0) * 0.65;
+          // A bright soft box near the sun gives metal and glass a crisp glint.
+          vec3 d = normalize(vDir);
+          float facing = dot(d, vec3(-0.543, 0.698, 0.465));
+          vec2 box = abs(vec2(dot(d, vec3(0.650, 0.0, 0.760)), dot(d, vec3(0.530, 0.715, -0.454))));
+          if (facing > 0.0 && box.x < 0.311 * facing && box.y < 0.117 * facing) col = vec3(1.4, 1.38, 1.32);
           gl_FragColor = vec4(col, 1.0);
         }`,
     });
@@ -83,19 +88,8 @@ function createEnvMap(renderer, scene) {
     envScene.add(dome);
     disposables.push(domeGeo, domeMat);
 
-    // Subtle soft highlight panels for crisp specular glints on metals and glass.
-    const panelGeo = new T.PlaneGeometry(8, 3);
-    const panelMat = new T.MeshBasicMaterial({
-      color: new T.Color(1.4, 1.38, 1.32),
-      side: T.DoubleSide,
-    });
-    const panel = new T.Mesh(panelGeo, panelMat);
-    panel.position.set(-7, 9, 6);
-    panel.lookAt(0, 0, 0);
-    envScene.add(panel);
-    disposables.push(panelGeo, panelMat);
-
-    const rt = pmrem.fromScene(envScene, 0.04);
+    // The dome is already smooth: a 64px cube without the extra blur looks the same.
+    const rt = pmrem.fromScene(envScene, 0, 0.1, 100, { size: 64 });
     scene.environment = rt.texture;
     if ("environmentIntensity" in scene) scene.environmentIntensity = DAY_ENV;
     return rt;
@@ -107,6 +101,158 @@ function createEnvMap(renderer, scene) {
   }
 }
 
+const FULLSCREEN_VERT = `varying vec2 vUv;
+  void main(){
+    vUv = uv;
+    gl_Position = vec4(position.xy, 0.0, 1.0);
+  }`;
+
+function fullscreenMaterial(uniforms, fragmentShader, extra) {
+  return new T.ShaderMaterial({
+    uniforms,
+    vertexShader: FULLSCREEN_VERT,
+    fragmentShader,
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+    ...extra,
+  });
+}
+
+// Four tiny steps: copy the finished canvas, keep its bright parts at quarter
+// size, blur them across and down, then screen the glow back over the canvas.
+function createBloom(renderer, isCoarse) {
+  const rtOptions = {
+    type: T.UnsignedByteType,
+    minFilter: T.LinearFilter,
+    magFilter: T.LinearFilter,
+    depthBuffer: false,
+    stencilBuffer: false,
+    generateMipmaps: false,
+    samples: 0,
+  };
+  const size = new T.Vector2();
+  const rtA = new T.WebGLRenderTarget(1, 1, rtOptions);
+  const rtB = new T.WebGLRenderTarget(1, 1, rtOptions);
+  let frame = null;
+  let srcW = 0;
+  let srcH = 0;
+
+  const bright = fullscreenMaterial(
+    {
+      src: { value: null },
+      texel: { value: new T.Vector2() },
+      threshold: { value: DAY_THRESHOLD },
+    },
+    `varying vec2 vUv;
+     uniform sampler2D src; uniform vec2 texel; uniform float threshold;
+     void main(){
+       vec3 c = .25 * (texture2D(src, vUv + texel).rgb
+         + texture2D(src, vUv - texel).rgb
+         + texture2D(src, vUv + vec2(texel.x, -texel.y)).rgb
+         + texture2D(src, vUv + vec2(-texel.x, texel.y)).rgb);
+       float peak = max(c.r, max(c.g, c.b));
+       gl_FragColor = vec4(c * smoothstep(threshold, threshold + .3, peak), 1.);
+     }`,
+  );
+  const blur = fullscreenMaterial(
+    { src: { value: null }, stride: { value: new T.Vector2() } },
+    `varying vec2 vUv;
+     uniform sampler2D src; uniform vec2 stride;
+     vec3 pair(float at){
+       return texture2D(src, vUv + stride * at).rgb + texture2D(src, vUv - stride * at).rgb;
+     }
+     void main(){
+       vec3 c = texture2D(src, vUv).rgb * .1995 + pair(.5) * .1760 + pair(1.) * .1210
+         + pair(1.5) * .0648 + pair(2.) * .0270 + pair(2.6) * .0114;
+       gl_FragColor = vec4(c, 1.);
+     }`,
+  );
+  const overlay = fullscreenMaterial(
+    { src: { value: rtA.texture }, strength: { value: 0 } },
+    `varying vec2 vUv;
+     uniform sampler2D src; uniform float strength;
+     void main(){ gl_FragColor = vec4(min(texture2D(src, vUv).rgb * strength, 1.), 1.); }`,
+    {
+      // Screen blend keeps highlights from clipping to flat white.
+      transparent: true,
+      blending: T.CustomBlending,
+      blendSrc: T.OneFactor,
+      blendDst: T.OneMinusSrcColorFactor,
+      blendSrcAlpha: T.ZeroFactor,
+      blendDstAlpha: T.OneFactor,
+    },
+  );
+
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute(
+    "position",
+    new T.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3),
+  );
+  geometry.setAttribute("uv", new T.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
+  const quad = new T.Mesh(geometry, bright);
+  quad.frustumCulled = false;
+  const quadScene = new T.Scene();
+  quadScene.matrixAutoUpdate = quad.matrixAutoUpdate = false;
+  quadScene.add(quad);
+  const quadCamera = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+  function fit() {
+    renderer.getDrawingBufferSize(size);
+    if (frame && size.x === srcW && size.y === srcH) return;
+    srcW = size.x;
+    srcH = size.y;
+    frame?.dispose();
+    frame = new T.FramebufferTexture(srcW, srcH);
+    frame.minFilter = frame.magFilter = T.LinearFilter;
+    const [w, h] = computeBloomSize(srcW, srcH, isCoarse);
+    rtA.setSize(w, h);
+    rtB.setSize(w, h);
+    bright.uniforms.src.value = frame;
+    bright.uniforms.texel.value.set(1 / srcW, 1 / srcH);
+  }
+
+  function pass(material, target) {
+    quad.material = material;
+    renderer.setRenderTarget(target);
+    renderer.render(quadScene, quadCamera);
+  }
+
+  function render(strength, threshold, radius) {
+    fit();
+    const { autoClear, info } = renderer;
+    const autoReset = info.autoReset;
+    info.autoReset = false;
+    try {
+      renderer.copyFramebufferToTexture(frame);
+      bright.uniforms.threshold.value = threshold;
+      pass(bright, rtA);
+      const reach = radius * Math.max(rtA.width, rtA.height);
+      blur.uniforms.src.value = rtA.texture;
+      blur.uniforms.stride.value.set(reach / rtA.width, 0);
+      pass(blur, rtB);
+      blur.uniforms.src.value = rtB.texture;
+      blur.uniforms.stride.value.set(0, reach / rtA.height);
+      pass(blur, rtA);
+      overlay.uniforms.strength.value = strength;
+      renderer.autoClear = false;
+      pass(overlay, null);
+    } finally {
+      renderer.setRenderTarget(null);
+      renderer.autoClear = autoClear;
+      info.autoReset = autoReset;
+    }
+  }
+
+  function dispose() {
+    frame?.dispose();
+    frame = null;
+    for (const item of [rtA, rtB, bright, blur, overlay, geometry]) item.dispose();
+  }
+
+  return { render, dispose };
+}
+
 export function createPostFX(renderer, scene, camera, high = true) {
   renderer.toneMapping = T.ACESFilmicToneMapping;
   renderer.toneMappingExposure = DAY_EXPOSURE;
@@ -114,151 +260,18 @@ export function createPostFX(renderer, scene, camera, high = true) {
   const isCoarse = detectCoarse();
   const envRT = createEnvMap(renderer, scene);
 
-  let composer = null;
-  let bloomPass = null;
-  let target = null;
-  let activeSamples = 0;
-  let msaaFallbackTried = false;
+  let bloomFX = null;
   let qualityHigh = Boolean(high);
-  let available = false;
+  let available = true;
   let bloomStrength = DAY_BLOOM;
   let bloomThreshold = DAY_THRESHOLD;
   let bloomRadius = DAY_RADIUS;
   let exposure = DAY_EXPOSURE;
   let envIntensity = DAY_ENV;
   let initialized = false;
-  let lastW = 0;
-  let lastH = 0;
-  let lastDpr = 0;
 
-  function disposeComposer() {
-    if (composer) {
-      try {
-        composer.renderTarget1?.dispose();
-        composer.renderTarget2?.dispose();
-      } catch {
-        // Ignore disposal errors.
-      }
-      composer = null;
-    }
-    if (bloomPass) {
-      try {
-        bloomPass.dispose?.();
-      } catch {
-        // Ignore disposal errors.
-      }
-      bloomPass = null;
-    }
-    if (target) {
-      try {
-        target.dispose();
-      } catch {
-        // Ignore disposal errors.
-      }
-      target = null;
-    }
-  }
-
-  function buildComposer(width, height, dpr, samples) {
-    const isWebGL2 = renderer.capabilities?.isWebGL2 ?? false;
-    const canHalfFloat =
-      isWebGL2 &&
-      (renderer.extensions.has("EXT_color_buffer_float") ||
-        renderer.extensions.has("EXT_color_buffer_half_float"));
-
-    const rtType = canHalfFloat ? T.HalfFloatType : T.UnsignedByteType;
-    const rtW = Math.max(1, Math.floor(width * dpr));
-    const rtH = Math.max(1, Math.floor(height * dpr));
-    const rtOptions = {
-      type: rtType,
-      depthBuffer: true,
-      stencilBuffer: false,
-    };
-    if (isWebGL2 && samples > 0) rtOptions.samples = samples;
-
-    const nextTarget = new T.WebGLRenderTarget(rtW, rtH, rtOptions);
-    const nextComposer = new EffectComposer(renderer, nextTarget);
-    nextComposer.setPixelRatio(dpr);
-    nextComposer.setSize(width, height);
-
-    const renderPass = new RenderPass(scene, camera);
-    nextComposer.addPass(renderPass);
-
-    const [initBW, initBH] = computeBloomSize(rtW, rtH, isCoarse);
-    const nextBloom = new UnrealBloomPass(
-      new T.Vector2(initBW, initBH),
-      bloomStrength,
-      bloomRadius,
-      bloomThreshold,
-    );
-    // Keep UnrealBloomPass permanently downscaled & capped: EffectComposer.addPass
-    // and EffectComposer.setSize otherwise reset it back to full viewport size.
-    const origSetSize = nextBloom.setSize.bind(nextBloom);
-    nextBloom.setSize = (pxW, pxH) => {
-      const [bw, bh] = computeBloomSize(pxW, pxH, isCoarse);
-      origSetSize(bw, bh);
-    };
-    nextComposer.addPass(nextBloom);
-
-    const outputPass = new OutputPass();
-    nextComposer.addPass(outputPass);
-
-    target = nextTarget;
-    composer = nextComposer;
-    bloomPass = nextBloom;
-    activeSamples = isWebGL2 && samples > 0 ? samples : 0;
-    lastW = width;
-    lastH = height;
-    lastDpr = dpr;
-    available = true;
-  }
-
-  if (qualityHigh) {
-    const size = new T.Vector2(1, 1);
-    renderer.getSize(size);
-    const initW = Math.max(1, Math.floor(size.x || innerWidth || 1));
-    const initH = Math.max(1, Math.floor(size.y || innerHeight || 1));
-    const initDpr = Math.max(0.5, renderer.getPixelRatio() || 1);
-    const isWebGL2 = renderer.capabilities?.isWebGL2 ?? false;
-    const maxSamples = isWebGL2 ? renderer.capabilities?.maxSamples || 0 : 0;
-    const desiredSamples = isWebGL2
-      ? Math.min(isCoarse ? 2 : 4, maxSamples)
-      : 0;
-
-    try {
-      buildComposer(initW, initH, initDpr, desiredSamples);
-    } catch {
-      disposeComposer();
-      if (desiredSamples > 0) {
-        msaaFallbackTried = true;
-        try {
-          buildComposer(initW, initH, initDpr, 0);
-        } catch {
-          disposeComposer();
-          available = false;
-        }
-      } else {
-        available = false;
-      }
-    }
-  }
-
-  function resize(w, h, dpr = 1) {
-    const width = Math.max(1, Math.floor(w || 1));
-    const height = Math.max(1, Math.floor(h || 1));
-    const ratio = Math.max(0.5, dpr || 1);
-    if (!composer || (width === lastW && height === lastH && ratio === lastDpr))
-      return;
-    try {
-      if (ratio !== lastDpr) composer.setPixelRatio(ratio);
-      composer.setSize(width, height);
-      lastW = width;
-      lastH = height;
-      lastDpr = ratio;
-    } catch {
-      available = false;
-    }
-  }
+  // The overlay follows the drawing buffer by itself on the next glowing frame.
+  function resize() {}
 
   function setQuality(nextHigh) {
     qualityHigh = Boolean(nextHigh);
@@ -287,13 +300,11 @@ export function createPostFX(renderer, scene, camera, high = true) {
         rushVal * 0.07 +
         feverVal * 0.09,
     );
-    const targetThreshold = Math.max(
-      0.86,
+    const targetThreshold =
       DAY_THRESHOLD +
-        (GLOW_THRESHOLD - DAY_THRESHOLD) * glowBiome -
-        rushVal * 0.06 -
-        feverVal * 0.08,
-    );
+      (GLOW_THRESHOLD - DAY_THRESHOLD) * glowBiome -
+      rushVal * 0.03 -
+      feverVal * 0.04;
     const targetRadius = DAY_RADIUS + (GLOW_RADIUS - DAY_RADIUS) * glowBiome;
 
     const alpha = initialized
@@ -312,37 +323,21 @@ export function createPostFX(renderer, scene, camera, high = true) {
       scene.environmentIntensity = envIntensity;
     }
 
-    if (!qualityHigh || !available || !composer) {
-      renderer.render(scene, camera);
-      return;
-    }
-
-    bloomPass.strength = bloomStrength;
-    bloomPass.threshold = bloomThreshold;
-    bloomPass.radius = bloomRadius;
+    renderer.render(scene, camera);
+    if (!qualityHigh || !available || bloomStrength < BLOOM_CUTOFF) return;
 
     try {
-      composer.render(dt);
+      bloomFX ??= createBloom(renderer, isCoarse);
+      bloomFX.render(
+        (bloomStrength - BLOOM_CUTOFF) * BLOOM_GAIN,
+        bloomThreshold,
+        bloomRadius,
+      );
     } catch {
-      if (activeSamples > 0 && !msaaFallbackTried) {
-        msaaFallbackTried = true;
-        const w = lastW || 1;
-        const h = lastH || 1;
-        const r = lastDpr || 1;
-        disposeComposer();
-        try {
-          buildComposer(w, h, r, 0);
-          bloomPass.strength = bloomStrength;
-          bloomPass.threshold = bloomThreshold;
-          bloomPass.radius = bloomRadius;
-          composer.render(dt);
-          return;
-        } catch {
-          disposeComposer();
-        }
-      }
+      // The scene is already on the canvas. Only the glow is lost.
       available = false;
-      renderer.render(scene, camera);
+      bloomFX?.dispose();
+      bloomFX = null;
     }
   }
 

@@ -31,23 +31,35 @@ const CARD_W = 900;
 const CARD_H = 1600;
 const CAP_W = 450;
 const CAP_H = 800;
+const MAX_CAPTURES = 2;
 
 export function createCard(view) {
-  // Capture into a half-res buffer during gameplay (4x fewer pixels read back
-  // from WebGL on mobile), then upscale smoothly into 900x1600 on export.
-  const shot = document.createElement("canvas");
-  const ctx = shot.getContext("2d", { alpha: false });
-  shot.width = CAP_W;
-  shot.height = CAP_H;
+  // Defer allocating the half-res capture buffer until first capture()
+  // so page load does zero offscreen canvas work, and cap at 2 moments/run
+  // so gameplay never stalls on repeated GPU->2D readbacks.
+  let shot = null;
+  let ctx = null;
   let rank = -1;
+  let captures = 0;
   if ($("share")) $("share").hidden = !online;
   function capture(s, h, flip) {
-    if (!ctx || !view || view.width <= 0 || view.height <= 0) return;
-    // Only retain a handful of frames, with a preference for the first takeoff.
+    if (captures >= MAX_CAPTURES || !view || view.width <= 0 || view.height <= 0)
+      return;
+    // Slot 1: first cruise (s > 17) or early jump/flip.
+    // Slot 2: only upgrade to a big air (2) or mid-flip hero moment (3).
     const value =
       flip > 0.026 && flip < 0.11 ? 3 : h > 1.3 ? 2 : s > 17 ? 1 : 0;
-    if (value <= rank) return;
+    if (value < 1 || value <= rank) return;
+    if (captures === 1 && value < 2) return;
+    if (!shot) {
+      shot = document.createElement("canvas");
+      shot.width = CAP_W;
+      shot.height = CAP_H;
+      ctx = shot.getContext("2d", { alpha: false });
+    }
+    if (!ctx) return;
     rank = value;
+    captures++;
     const f = Math.max(CAP_W / view.width, CAP_H / view.height);
     ctx.drawImage(
       view,
@@ -125,7 +137,18 @@ export function createCard(view) {
         const c = art.getContext("2d");
         c.imageSmoothingEnabled = true;
         c.imageSmoothingQuality = "high";
-        c.drawImage(shot, 0, 0, CARD_W, CARD_H);
+        if (shot) {
+          c.drawImage(shot, 0, 0, CARD_W, CARD_H);
+        } else if (view && view.width > 0 && view.height > 0) {
+          const f = Math.max(CARD_W / view.width, CARD_H / view.height);
+          c.drawImage(
+            view,
+            (CARD_W - view.width * f) / 2,
+            (CARD_H - view.height * f) / 2,
+            view.width * f,
+            view.height * f,
+          );
+        }
         const shade = c.createLinearGradient(0, 0, 0, 1600);
         for (const [at, color] of [
           [0, "#04244ea8"],
@@ -256,6 +279,7 @@ export function createCard(view) {
     finish,
     reset() {
       rank = -1;
+      captures = 0;
     },
   };
 }

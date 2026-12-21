@@ -1,11 +1,11 @@
 import * as T from "three";
 import { zone, road, grade, bank, edge } from "./terrain.js";
 
-const MAX_BIRDS = 144;
-const MAX_MANTAS = 18;
-const MAX_BUTTERFLIES = 56;
-const MAX_DRAGONFLIES = 32;
-const MAX_MOTES = 184;
+const MAX_BIRDS = 64;
+const MAX_MANTAS = 12;
+const MAX_BUTTERFLIES = 30;
+const MAX_DRAGONFLIES = 18;
+const MAX_MOTES = 96;
 
 const { sin, cos, abs, min, max, floor, atan2, sqrt, PI } = Math;
 const TAU = PI * 2;

@@ -17,7 +17,7 @@ import {
   names,
 } from "./terrain.js";
 import { createJourney } from "./journey.js";
-import { allNames, titles, powers } from "./routes.js";
+import { allNames, titles, relics } from "./routes.js";
 import { createRider } from "./rider.js";
 import { createWorld, road, grade, slope, zone, span } from "./world.js";
 import { effects } from "./effects.js";
@@ -41,6 +41,44 @@ const $ = (id) => document.getElementById(id),
   mix = T.MathUtils.lerp,
   smooth = (x) => T.MathUtils.smoothstep(x, 0, 1);
 const canvas = $("view");
+const isCoarse = matchMedia("(pointer: coarse)").matches;
+// Every per-frame DOM write goes through these. The browser only hears about real changes.
+const nodes = {},
+  texts = {},
+  bars = {},
+  fades = {};
+const node = (id) => (nodes[id] ??= $(id));
+function setText(id, value) {
+  if (texts[id] === value) return;
+  texts[id] = value;
+  node(id).textContent = value;
+}
+function setHidden(id, hidden) {
+  const el = node(id);
+  if (el.hidden !== hidden) el.hidden = hidden;
+}
+function setClass(id, name, on) {
+  const list = node(id).classList;
+  if (list.contains(name) !== on) list.toggle(name, on);
+}
+function setBar(id, value) {
+  const v = Math.round(clamp(value, 0, 1) * 200) / 200;
+  if (bars[id] === v) return;
+  bars[id] = v;
+  node(id).style.transform = "scaleX(" + v + ")";
+}
+function setFade(id, value) {
+  const v = Math.round(clamp(value, 0, 1) * 100) / 100;
+  if (fades[id] === v) return;
+  fades[id] = v;
+  node(id).style.opacity = v;
+}
+let feverShown = false;
+function showFever(on) {
+  if (feverShown === on) return;
+  feverShown = on;
+  document.body.classList.toggle("fever", on);
+}
 function createRenderer() {
   try {
     return new T.WebGLRenderer({
@@ -55,10 +93,13 @@ function createRenderer() {
   }
 }
 const renderer = createRenderer();
+// Reading shader logs forces each program to finish before the next one starts.
+renderer.debug.checkShaderErrors = TEST;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = T.PCFShadowMap;
 const scene = new T.Scene(),
-  camera = new T.PerspectiveCamera(55, 1, 0.16, 640);
+  // 340 m on phones too: 260 m saves no draw calls and cuts holes in tunnel ends.
+  camera = new T.PerspectiveCamera(55, 1, 0.16, 340);
 const sky = new T.TextureLoader().load(SKY);
 sky.colorSpace = T.SRGBColorSpace;
 const skyUpdate = atmosphere(scene, sky);
@@ -68,19 +109,18 @@ sun.position.set(-11, 15, 6);
 sun.target.position.set(0, 0, -8);
 sun.castShadow = true;
 Object.assign(sun.shadow.camera, {
-  left: -20,
-  right: 20,
-  bottom: -20,
-  top: 20,
-  near: 0.5,
-  far: 64,
+  left: -13,
+  right: 13,
+  bottom: -12,
+  top: 14,
+  near: 1,
+  far: 48,
 });
-const isCoarse = matchMedia("(pointer: coarse)").matches;
 const shadowSize = isCoarse ? 512 : 1024;
 sun.shadow.mapSize.set(shadowSize, shadowSize);
 sun.shadow.normalBias = 0.021;
 sun.shadow.bias = -0.00018;
-sun.shadow.radius = 2;
+sun.shadow.radius = isCoarse ? 1 : 2;
 const rim = new T.DirectionalLight(0xc6e9ff, 0.94);
 rim.position.set(3, 4, -6);
 const fill = new T.HemisphereLight(0xe6f1ff, 0xb8ceff, 1.66);
@@ -142,14 +182,15 @@ const rider = createRider(),
   postfx = createPostFX(renderer, scene, camera, bloomParam === "1" || (!TEST && bloomParam !== "0"));
 scene.add(rider.group);
 let scale = 1,
+  scaleCap = 1,
   scaleHold = 0;
 function resize() {
   camera.aspect = innerWidth / innerHeight;
-  const maxPixels = isCoarse ? 1050000 : 1650000;
+  const maxPixels = isCoarse ? 780000 : 1650000;
   const dpr =
     Math.min(
       devicePixelRatio || 1,
-      1.5,
+      isCoarse ? 1.35 : 1.5,
       Math.sqrt(maxPixels / Math.max(1, innerWidth * innerHeight)),
     ) * scale;
   renderer.setPixelRatio(dpr);
@@ -228,6 +269,9 @@ let state = "menu",
   trickActive = false,
   trickClean = false,
   trickTurns = 0,
+  // Spin angle where a touch flip stops. 0 is no flip, Infinity spins until release.
+  touchFlip = 0,
+  flipFinger = null,
   tricks = 0,
   maxCombo = 1,
   combo = 1,
@@ -238,6 +282,8 @@ let state = "menu",
   hitstop = 0,
   rushGuard = 0,
   popupTime = 0,
+  popupHold = 0,
+  popupNext = null,
   popupLast = "",
   dailyMode = false,
   missionDist = 0,
@@ -247,6 +293,8 @@ let state = "menu",
   gliderTime = 0,
   glideBlend = 0,
   feverBlend = 0,
+  relicSurge = 0,
+  slowBlend = 0,
   overtakes = 0,
   biomeWeights = { night: 0, ember: 0, bloom: 0, hot: 0, wet: 0 };
 const challenge = readChallenge();
@@ -313,14 +361,21 @@ function notifyRun(str) {
   $("toast").textContent = str;
   toastTime = 1.7;
 }
-function popup(str, gold = false) {
+// "hold" keeps a message up for that long. The newest message then takes over.
+function popup(str, gold = false, hold = 0) {
   const el = $("popup");
   if (!el) return;
+  if (popupHold > 0 && !hold) {
+    popupNext = [str, gold];
+    return;
+  }
+  popupHold = hold;
+  popupNext = null;
   el.textContent = str;
   el.classList.toggle("gold", gold);
   el.classList.add("show");
   popupLast = str;
-  popupTime = 1.15;
+  popupTime = 1.15 + hold;
 }
 function addCombo(label, inc = 1, pop = true) {
   const wasFever = fever;
@@ -343,21 +398,53 @@ function addCombo(label, inc = 1, pop = true) {
   }
   trackMission("combo", combo);
 }
+function earn(n) {
+  const tens = Math.floor(coins / 10);
+  coins += n;
+  bank += fever ? 2 * n : n;
+  queueSave("coins", bank);
+  trackMission("coins", n);
+  const unlocked = collection.reward();
+  if (unlocked) {
+    notifyRun(unlocked.toUpperCase() + " UNLOCKED");
+    sound.fx("goal");
+  }
+  sound.fx("coin");
+  if (Math.floor(coins / 10) > tens && !(TEST && window.fragile)) {
+    boost = adventure ? 1.55 : 3.2;
+    if (adventure) rushGuard = 0.8;
+    sound.fx("boost");
+    if (!tens && zone(s) !== 0) flash("RUSH!");
+  }
+}
+function smashHazard(e, relic) {
+  e.o.visible = false;
+  if (e.palm) e.palm.visible = false;
+  fx.burst(e.s, e.x, 0.9, relic.color, 30);
+  sound.fx("land");
+  if (relic === relics[6]) {
+    rider.bounce(0.95);
+    if (!TEST) hitstop = 0.035;
+  }
+  addCombo(relic.smash, 1, true);
+  earn(2);
+}
 function resetCombo() {
   combo = 1;
   comboTimer = 0;
   fever = false;
 }
 function holdJumpInput() {
-  return (
-    keys.has("Space") ||
-    keys.has("ArrowUp") ||
-    keys.has("KeyW") ||
-    Boolean(drag?.holdingJump)
-  );
+  return keys.has("Space") || keys.has("ArrowUp") || keys.has("KeyW");
+}
+const TURN = Math.PI * 2;
+const nextTurn = () => (Math.floor(trickSpin / TURN) + 1) * TURN;
+// Just above the snow there is no time to flip, so a flick there queues the next jump.
+function canTouchFlip() {
+  return !flying() && gliderTime <= 0 && h > 0.35 && !(vy < -6 && h < 1.2);
 }
 function flying(){
- return adventure && (journey.mode!=="" || [0,1,2].includes(journey.power));
+ return adventure && (journey.mode!=="" || (journey.power>=0 && journey.power<=2));
 }
 function triggerDive() {
   if(flying())return;
@@ -394,7 +481,7 @@ function pick(n, keepDaily = false) {
   startZone = (n + allNames.length) % allNames.length;
   select(startZone);
   classic.visible=!adventure;
-  hud.run=hud.left=undefined;
+  hud.run=hud.left=hud.bar=undefined;
   stops.forEach((b,i)=>{b.parentNode.hidden=adventure&&i!==0;});
   $("location").textContent = allNames[startZone];
   const showChallenge =
@@ -429,61 +516,81 @@ $("missions-btn").onclick = () => {
   $("missions-btn").setAttribute("aria-expanded", String(open));
   if (open) renderMissions($("missions-list"));
 };
+function routeBar(bar, value) {
+  const v = Math.round(value * 400) / 400;
+  if (hud.bar === v) return;
+  hud.bar = v;
+  bar.style.transform = "scaleX(" + v + ")";
+}
 function hud() {
   const menu = state === "menu" || state === "help" || state === "outfits";
-  $("label").textContent = menu ? "BEST" : "DISTANCE";
-  $("distance").textContent = (menu ? best : Math.floor(s)) + " m";
-  $("coins").textContent = menu ? bank : coins;
-  $("charge").hidden = state !== "play";
-  $("combo").hidden = state !== "play" || combo <= 1;
-  $("powerups").hidden = state !== "play";
-  document.body.classList.toggle("fever", state === "play" && fever);
+  const metres = menu ? best : Math.floor(s);
+  setText("label", menu ? "BEST" : "DISTANCE");
+  if (hud.metres !== metres) {
+    hud.metres = metres;
+    setText("distance", metres + " m");
+  }
+  setText("coins", menu ? bank : coins);
+  setHidden("charge", state !== "play");
+  setHidden("combo", state !== "play" || combo <= 1);
+  setHidden("powerups", state !== "play");
+  showFever(state === "play" && fever);
   if (menu) return;
-  $("charge").classList.toggle("active", adventure?rushGuard>0:boost>0);
-  $("charge-bar").style.transform =
-    "scaleX(" + (boost > 0 ? Math.min(1,boost / (adventure?1.55:3.2)) : (coins % 10) / 10) + ")";
-  const comboEl = $("combo");
-  comboEl.classList.toggle("show", combo > 1);
-  comboEl.classList.toggle("fever", fever);
-  $("combo-val").textContent = "×" + combo;
-  $("combo-tag").hidden = !fever;
-  $("combo-bar").style.transform =
-    "scaleX(" + clamp(comboTimer / 5.5, 0, 1) + ")";
-  $("pu-magnet").hidden = magnetTime <= 0;
-  if (magnetTime > 0)
-    $("pu-magnet-bar").style.transform =
-      "scaleX(" + clamp(magnetTime / 8, 0, 1) + ")";
-  $("pu-shield").hidden = !shieldActive;
-  $("pu-glider").hidden = gliderTime <= 0;
-  if (gliderTime > 0)
-    $("pu-glider-bar").style.transform =
-      "scaleX(" + clamp(gliderTime / 4.5, 0, 1) + ")";
+  setClass("charge", "active", adventure ? rushGuard > 0 : boost > 0);
+  setBar(
+    "charge-bar",
+    boost > 0 ? boost / (adventure ? 1.55 : 3.2) : (coins % 10) / 10,
+  );
+  setClass("combo", "show", combo > 1);
+  if (combo > 1) {
+    setClass("combo", "fever", fever);
+    if (hud.combo !== combo) {
+      hud.combo = combo;
+      setText("combo-val", "×" + combo);
+    }
+    setHidden("combo-tag", !fever);
+    setBar("combo-bar", comboTimer / 5.5);
+  }
+  setHidden("pu-magnet", magnetTime <= 0);
+  if (magnetTime > 0) setBar("pu-magnet-bar", magnetTime / 8);
+  setHidden("pu-shield", !shieldActive);
+  setHidden("pu-glider", gliderTime <= 0);
+  if (gliderTime > 0) setBar("pu-glider-bar", gliderTime / 4.5);
   if(adventure){
     const d=stride(s);
-    $("route").style.opacity=1;
-    $("here").textContent=titles[journey.id];
-    const bar=stops[0];
-    bar.parentNode.style.setProperty("--tone","#45efcf");
-    bar.parentNode.classList.add("on");
-    bar.style.transform="scaleX("+d/chapter+")";
-    $("next-up").textContent=flying()
-      ?(isCoarse?"Drag up to rise · down to dive":"Hold ↑ to rise · ↓ to dive")
-      :titles[journey.nextId]+" in "+Math.ceil(chapter-d)+" m";
-    $("legend").hidden=journey.power<0;
+    setFade("route",1);
+    setText("here",titles[journey.id]);
+    if(hud.run!=="journey"){
+      hud.run="journey";
+      stops[0].parentNode.style.setProperty("--tone","#45efcf");
+      stops[0].parentNode.classList.add("on");
+    }
+    routeBar(stops[0],d/chapter);
+    // Negative keys stand for the climb/dive hint. Other keys are the metres left.
+    const left=flying()?-1:Math.ceil(chapter-d);
+    if(hud.left!==left||hud.nextId!==journey.nextId){
+      hud.left=left;
+      hud.nextId=journey.nextId;
+      setText("next-up",left<0
+        ?(isCoarse?"Drag up to rise · down to dive":"Hold ↑ to rise · ↓ to dive")
+        :titles[journey.nextId]+" in "+left+" m");
+    }
+    setHidden("legend",journey.power<0);
     if(journey.power>=0){
-      $("legend-name").textContent=powers[journey.power];
-      $("legend-bar").style.transform="scaleX("+journey.life+")";
+      setText("legend-name",relics[journey.power].name);
+      setText("legend-sub",relics[journey.power].perk);
+      setBar("legend-bar",journey.life);
     }
     return;
   }
-  $("legend").hidden=true;
+  setHidden("legend",true);
   const crossing =
     zone(s) === 0
       ? Math.min(Math.abs(local(s) - 55), Math.abs(local(s) - 447))
       : zone(s) === 2
         ? Math.min(Math.abs(stride(s) - 20), Math.abs(stride(s) - 150))
         : 100;
-  $("route").style.opacity = smooth((crossing - 15) / 12);
+  setFade("route", smooth((crossing - 15) / 12));
   // The route bar fills one world at a time, then starts the next lap.
   const run = Math.floor(s / span),
     left = Math.ceil(span - local(s)),
@@ -491,7 +598,8 @@ function hud() {
   if (hud.run !== run || hud.from !== startZone) {
     hud.run = run;
     hud.from = startZone;
-    $("here").textContent = names[zone(s)];
+    hud.bar = undefined;
+    setText("here", names[zone(s)]);
     hud.next = names[zone(s + span)];
     stops.forEach((b, i) => {
       b.parentNode.style.setProperty(
@@ -502,16 +610,17 @@ function hud() {
       b.style.transform = "scaleX(" + +(i < now) + ")";
     });
   }
-  stops[now].style.transform = "scaleX(" + local(s) / span + ")";
+  routeBar(stops[now], local(s) / span);
   if (hud.left !== left) {
     hud.left = left;
-    $("next-up").textContent = hud.next + " in " + left + " m";
+    setText("next-up", hud.next + " in " + left + " m");
   }
 }
 function mode(next) {
   state = next;
   keys.clear();
-  drag = null;
+  drag = flipFinger = null;
+  touchFlip = 0;
   jumpBuffer = 0;
   $("menu").hidden = next !== "menu";
   $("pause").hidden = next !== "play";
@@ -525,7 +634,7 @@ function mode(next) {
   $("powerups").hidden = next !== "play";
   if (next !== "play") {
     flushSaves(true);
-    document.body.classList.remove("fever");
+    showFever(false);
     $("popup")?.classList.remove("show");
   }
   $("help").hidden = next !== "menu";
@@ -582,12 +691,15 @@ function reset() {
   trickActive = false;
   trickClean = false;
   trickTurns = 0;
+  touchFlip = 0;
   tricks = 0;
   maxCombo = 1;
   wallCharge = 0;
   wallTick = 0;
   hitstop = 0;
-  popupTime = rushGuard = 0;
+  popupTime = popupHold = rushGuard = 0;
+  popupNext = null;
+  relicSurge = slowBlend = 0;
   resetCombo();
   $("popup")?.classList.remove("show");
   if ($("missions-box")) $("missions-box").hidden = true;
@@ -637,7 +749,7 @@ function start() {
   scaleHold = 1.2;
   mode("play");
   if(adventure && journey.mode)flash(journey.mode==="sea"?"DIVE IN":"TAKE FLIGHT");
-  if (!(TEST && window.skipDraw)) replay.start();
+  if (!(TEST && window.skipDraw) && recOn()) replay.start();
 }
 function pause() {
   if (state === "play") {
@@ -725,8 +837,8 @@ $("help").onclick = () =>
   panel(
     "help",
     "HOW TO PLAY",
-    adventure?"<strong>Steer</strong> with ← →, A / D or drag. Jump with Space or swipe up.<br><br>Follow the coins through an endless journey of worlds.<br><br>In water and sky, hold ↑ to rise and ↓ to dive, or drag vertically. Fly through rings and grab glowing relics.": 
-    "<strong>Steer</strong> with ← →, A / D or drag.<br><strong>Jump</strong> with Space or swipe up. <strong>Hold</strong> in mid-air to flip!<br><strong>Fast-dive</strong> with ↓ / S or swipe down.<br><br>At a fork, go <strong>left to launch</strong> or <strong>right for coins</strong>. Ride waves, carve Aurora walls, and chain tricks &amp; close calls for <strong>FEVER ×4+</strong>.<br><br>Every <strong>10 coins</strong> gives Rush speed and protection. Collect coins to unlock <strong>Outfits</strong>.",
+    adventure?"<strong>Steer</strong> with ← →, A / D or drag. Jump with Space or flick up. Flick again in mid-air to flip.<br><br>Follow the coins through an endless journey of worlds.<br><br>In water and sky, hold ↑ to rise and ↓ to dive, or drag vertically. Fly through rings and grab glowing relics.": 
+    "<strong>Steer</strong> with ← →, A / D or drag.<br><strong>Jump</strong> with Space or flick up. <strong>Flip</strong>: hold Space, or flick up again, in mid-air!<br><strong>Fast-dive</strong> with ↓ / S or swipe down.<br><br>At a fork, go <strong>left to launch</strong> or <strong>right for coins</strong>. Ride waves, carve Aurora walls, and chain tricks &amp; close calls for <strong>FEVER ×4+</strong>.<br><br>Every <strong>10 coins</strong> gives Rush speed and protection. Collect coins to unlock <strong>Outfits</strong>.",
     "GOT IT",
   );
 $("audio").onclick = () => {
@@ -734,6 +846,25 @@ $("audio").onclick = () => {
   mute(!muted);
   sound.fx("click");
 };
+// Recording reads the canvas back on every frame, so phones start with it off.
+const recOn = () => replay.isEnabled?.() ?? true;
+function syncRec() {
+  const on = recOn();
+  $("rec").hidden = replay.supported === false || !replay.setEnabled;
+  $("rec").setAttribute("aria-pressed", String(on));
+  $("rec").title = on ? "Stop recording runs" : "Record runs";
+}
+$("rec").onclick = () => {
+  sound.unlock();
+  sound.fx("click");
+  const on = !recOn();
+  replay.setEnabled(on);
+  if (!on) replay.stop();
+  else if (state === "play") replay.start();
+  scaleHold = Math.max(scaleHold, 1);
+  syncRec();
+};
+syncRec();
 $("full").hidden = !document.fullscreenEnabled;
 $("full").onclick = async () => {
   try {
@@ -792,8 +923,12 @@ addEventListener("keyup", (e) => {
 canvas.onpointerdown = (e) => {
   if (state !== "play") return;
   if (drag) {
-    // Second-finger tap jumps while the first thumb steers.
-    if (e.pointerId !== drag.id) jumpBuffer = 0.17;
+    // A second finger jumps from the ground, or flips in the air until it lifts.
+    if (e.pointerId === drag.id) return;
+    if (canTouchFlip()) {
+      touchFlip = Infinity;
+      flipFinger = e.pointerId;
+    } else jumpBuffer = 0.17;
     return;
   }
   canvas.setPointerCapture(e.pointerId);
@@ -803,9 +938,17 @@ canvas.onpointerdown = (e) => {
     y: e.clientY,
     target: x,
     base: x,
-    holdingJump: false,
+    swipe: [],
   };
+  // The cooldown only stops one long swipe from counting twice.
+  swipeCooldown = 0;
+  anchorSwipe(e);
 };
+// drag.swipe holds the thumb's last 260 ms. Its first point is the swipe anchor.
+// A rolling window keeps a real flick whole, whenever it starts.
+function anchorSwipe(e) {
+  drag.swipe = [{ x: e.clientX, y: e.clientY, t: performance.now() }];
+}
 canvas.onpointermove = (e) => {
   if (!drag || drag.id !== e.pointerId) return;
   drag.target = clamp(
@@ -815,40 +958,54 @@ canvas.onpointermove = (e) => {
     -edge(s),
     edge(s),
   );
-  const dy = drag.y - e.clientY;
   if(flying()){
+    const dy=drag.y-e.clientY;
+    anchorSwipe(e);
     if(Math.abs(dy)>8){drag.altitude=clamp((drag.altitude??h)+dy*9/innerHeight,.15,4.85);drag.y=e.clientY;}
     return;
   }
-  if (dy > 36 && swipeCooldown <= 0) {
-    jumpBuffer = 0.17;
-    drag.y = e.clientY;
-    drag.holdingJump = true;
+  drag.y = e.clientY;
+  // Only a fast, steep flick jumps or dives. Steering and slow drift keep moving
+  // the anchor, so they never add up to a swipe.
+  const now = performance.now();
+  while (drag.swipe.length > 1 && now - drag.swipe[0].t >= 260) drag.swipe.shift();
+  const last = drag.swipe.at(-1);
+  // A thumb that turns back starts a new swipe from the turning point.
+  if ((last.y - e.clientY) * (drag.swipe[0].y - last.y) < 0) drag.swipe = [last];
+  const from = drag.swipe[0],
+    dy = from.y - e.clientY,
+    ax = Math.abs(e.clientX - from.x),
+    ay = Math.abs(dy),
+    age = now - from.t;
+  const flick = age < 260 && ay > 56 && ay > ax * 1.45;
+  // A hard diagonal throw that lands in a single event both steers and jumps.
+  // Steering drift cannot reach this: it arrives in many small moves.
+  const fling =
+    age < 260 && drag.swipe.length === 1 && dy > 80 && dy > ax * 0.8;
+  if (swipeCooldown <= 0 && (flick || fling)) {
+    if (dy < 0) triggerDive();
+    else if (canTouchFlip()) touchFlip = Math.max(touchFlip, nextTurn());
+    else jumpBuffer = 0.17;
     swipeCooldown = 0.28;
-  } else if (dy < -38 && swipeCooldown <= 0) {
-    triggerDive();
-    drag.y = e.clientY;
-    drag.holdingJump = false;
-    swipeCooldown = 0.28;
-  } else if (drag.holdingJump && dy < -18) {
-    if (trickActive && trickSpin >= Math.PI * 1.65) trickClean = true;
-    drag.holdingJump = false;
-    trickActive = false;
-  }
+    anchorSwipe(e);
+  } else if (age >= 260 || (ax > ay * 0.9 && Math.hypot(ax, ay) > 14))
+    anchorSwipe(e);
+  else drag.swipe.push({ x: e.clientX, y: e.clientY, t: now });
 };
+// A flip that has started always finishes its turn, even after the finger lifts.
 const endPointer = (e) => {
-  if (!drag || (e && e.pointerId !== drag.id)) return;
-  if (trickActive && trickSpin >= Math.PI * 1.65) trickClean = true;
-  trickActive = false;
-  drag = null;
+  if (e.pointerId === flipFinger) {
+    flipFinger = null;
+    if (touchFlip === Infinity) touchFlip = nextTurn();
+  }
+  if (e.pointerId === drag?.id) drag = null;
 };
 canvas.onpointerup = endPointer;
 canvas.onpointercancel = endPointer;
-canvas.onlostpointercapture = () => {
-  if (trickActive && trickSpin >= Math.PI * 1.65) trickClean = true;
-  trickActive = false;
-  drag = null;
-};
+canvas.onlostpointercapture = endPointer;
+const WIDE_HAZARDS = new Set(["island", "mesa", "boulder", "stump"]);
+const RADII = { barrier: 1.79, tractor: 1.96, cactus: 1.23, buoy: 1.23 };
+const FRIENDLY = new Set(["coin", "ring", "glass", "bouncer", "ramp"]);
 function step(dt) {
   elapsed += dt;
   swipeCooldown = Math.max(0, swipeCooldown - dt);
@@ -910,9 +1067,11 @@ function step(dt) {
     smooth((elapsed - 0.35) / 1.3);
   if(adventure){
     const cruise=15+8*(1-Math.exp(-s/1180));
-    const relic=journey.power;
-    const surge=4*drive+feverBlend*2+(relic===7?3:relic===4?2:0);
-    speed=(cruise+surge)*(relic===3?.66:1)*smooth((elapsed-.35)/1.3);
+    const ease=1-Math.exp(-dt*6);
+    relicSurge=mix(relicSurge,relics[journey.power]?.surge??0,ease);
+    slowBlend=mix(slowBlend,journey.power===3?1:0,ease);
+    const surge=4*drive+feverBlend*2+relicSurge;
+    speed=(cruise+surge)*(1-.34*slowBlend)*smooth((elapsed-.35)/1.3);
   }
   s += speed * dt;
   if(adventure){
@@ -940,16 +1099,17 @@ function step(dt) {
     const acquired=journey.take(s,x,h);
     if(acquired>=0){
       trackMission("powerup");
-      // Keep the centre clear for the fork. The bottom badge shows the relic.
-      if(acquired===1)magnetTime=5.5;
+      const relic=relics[acquired];
+      popup(relic.name+" · "+relic.perk,true,.9);
       sound.fx("powerup");
-      fx.burst(s,x,h+.9,0xffba29,36);
-      if(acquired===5||acquired===2)magnetTime=5.5;
-      if(acquired===2)shieldActive=true;
-      if(acquired===4||acquired===7)boost=1.55;
-      if(acquired===3)shieldActive=true;
+      fx.burst(s,x,h+.9,relic.color,36);
+      if(relic.magnet)magnetTime=5.5;
+      if(relic.shield)shieldActive=true;
+      if(relic.surge)boost=1.55;
     }
-    if(journey.power===4||journey.power===7){boost=Math.max(boost,1.1);rushGuard=.8;}
+    if(journey.power===4||journey.power===7)boost=Math.max(boost,1.1);
+    // A short safe moment after a relic ends. The Time Crystal has its shield instead.
+    if(journey.power>=0&&journey.power!==3)rushGuard=.8;
   }
   if (Math.floor(s) >= missionDist + 10) {
     missionDist = Math.floor(s);
@@ -998,15 +1158,15 @@ function step(dt) {
   }
   jumpBuffer = Math.max(0, jumpBuffer - dt);
   if(flying()){
-    const aim=(keys.has("KeyS")||keys.has("ArrowDown")) ? .17 : holdJumpInput()?4.85:drag?.altitude??(journey.mode?2.04:1.7);
+    const aim=(keys.has("KeyS")||keys.has("ArrowDown")) ? .17 : holdJumpInput()?4.85:drag?.altitude??(journey.mode?2.04:journey.power===1?3.1:1.7);
     vy=mix(vy,clamp((aim-h)*4,-7,7),1-Math.exp(-dt*9));
     h=clamp(h+vy*dt,.1,5);
-    trickSpin=flip=jumpBuffer=0;trickActive=false;
+    trickSpin=flip=jumpBuffer=touchFlip=0;trickActive=false;
   }else if (gliderTime > 0) {
     const glideTarget = 3.6 + 0.32 * Math.sin(t * 2.4);
     vy = mix(vy, (glideTarget - h) * 3.8, 1 - Math.exp(-dt * 5.5));
     h = Math.max(0, h + vy * dt);
-    flip = 0;
+    flip = touchFlip = 0;
     trickSpin = 0;
     trickActive = false;
     jumpBuffer = 0;
@@ -1014,7 +1174,8 @@ function step(dt) {
     // Ember Caldera thermal updrafts give floatier volcanic air.
     const gravity = prev === 5 ? 20 * 0.84 : 20;
     vy -= gravity * dt;
-    h += vy * dt;
+    // Exact arc for any step length, so jumps match at 60, 90 and 120 Hz.
+    h += (vy + 0.5 * gravity * dt) * dt;
     if (h <= 0) {
       const doneSpin = trickSpin;
       const cleanAngle =
@@ -1025,7 +1186,7 @@ function step(dt) {
       trickActive = false;
       trickClean = false;
       trickTurns = 0;
-      if (drag) drag.holdingJump = false;
+      touchFlip = 0;
       rider.bounce(0.75);
       sound.fx("land");
       fx.spray(s, x, 0.12, 38);
@@ -1043,11 +1204,17 @@ function step(dt) {
           true,
         );
       }
-    } else if (flip > 0) {
-      flip = Math.min(1, flip + dt / 1.17);
-    } else if (h > 0.45 && holdJumpInput()) {
+    } else if (touchFlip || (h > 0.45 && holdJumpInput())) {
+      // The only place a flip can start or turn: the player always asks for it.
       trickActive = true;
-      trickSpin += dt * 7.2;
+      trickSpin += dt * (touchFlip ? 9.6 : 7.2);
+      if (touchFlip && trickSpin >= touchFlip) {
+        trickSpin = touchFlip;
+        touchFlip = 0;
+        trickActive = false;
+        trickClean = true;
+      }
+      flip = Math.min(1, trickSpin / TURN);
       const turns = Math.floor(trickSpin / (Math.PI * 2));
       if (turns > trickTurns) {
         trickTurns = turns;
@@ -1063,11 +1230,11 @@ function step(dt) {
     if (picked === "magnet") {
       magnetTime = 8;
       fx.burst(s, x, h + 0.9, 0xff4c6a, 28);
-      popup("MAGNET!", false);
+      popup("MAGNET · PULLS COINS", false, 0.6);
     } else if (picked === "shield") {
       shieldActive = true;
       fx.burst(s, x, h + 0.9, 0x47f1ff, 28);
-      popup("SHIELD!", false);
+      popup("SHIELD · 1 HIT SAFE", false, 0.6);
     } else if (picked === "glider") {
       gliderTime = 4.5;
       flip = 0;
@@ -1075,15 +1242,23 @@ function step(dt) {
       trickActive = false;
       vy = Math.max(vy, 5.5);
       fx.burst(s, x, h + 0.9, 0xffdc48, 32);
-      popup("GLIDER!", true);
+      popup("GLIDER · FLY OVER ALL", true, 0.6);
     }
   }
   rampHeight = 0;
+  const relic = adventure ? relics[journey.power] : undefined;
+  const [pullX, pullZ] = relic?.pull ?? [6.5, 7];
   for (let e of (adventure?journey.targets:world.nearby(s))) {
     let dz = e.s - s,
       dx = Math.abs(e.x - x);
     if (!e.o.visible) continue;
-    if (e.type === "coin" && magnetTime > 0 && dz < 7 && dz > -3 && dx < 6.5) {
+    if (
+      e.type === "coin" &&
+      magnetTime > 0 &&
+      dz < pullZ &&
+      dz > -3 &&
+      dx < pullX
+    ) {
       const pull = 1 - Math.exp(-dt * 12);
       const nextX = mix(e.x, x, pull);
       const nextH = mix(e.h, h + rampHeight + 0.75, pull);
@@ -1092,6 +1267,28 @@ function step(dt) {
       e.x = nextX;
       e.h = nextH;
       dx = Math.abs(e.x - x);
+      if (relic?.pull && dz > 0) {
+        // The orb also sucks coins backwards along the trail.
+        const tug = Math.min(dz, dt * 14);
+        e.s -= tug;
+        e.o.position.z += tug;
+        dz -= tug;
+      }
+    }
+    const wideHazard = WIDE_HAZARDS.has(e.type),
+      low = e.type === "barrier",
+      radius = wideHazard ? 3.14 : (RADII[e.type] ?? 1.47),
+      top = wideHazard ? 9 : low ? 1.13 : 2.76;
+    if (
+      relic?.smash &&
+      !FRIENDLY.has(e.type) &&
+      dx < Math.max(radius, relic.reach ?? 0) &&
+      dz < (relic.ahead ?? (wideHazard ? 3.2 : 1.2)) &&
+      dz > -1.2 &&
+      (relic.fly || h < top)
+    ) {
+      smashHazard(e, relic);
+      continue;
     }
     if (dz > 2.1 || dz < -2.2) continue;
     if(e.type==="ring"){
@@ -1120,23 +1317,8 @@ function step(dt) {
         Math.abs(h + rampHeight + 0.75 - e.h) < (magnetTime > 0 ? 2.4 : 1.16)
       ) {
         e.o.visible = false;
-        coins++;
-        bank += fever ? 2 : 1;
-        queueSave("coins", bank);
-        trackMission("coins", 1);
-        const unlocked = collection.reward();
-        if (unlocked) {
-          notifyRun(unlocked.toUpperCase() + " UNLOCKED");
-          sound.fx("goal");
-        }
-        sound.fx("coin");
         fx.spray(s, e.x, e.h, 13, true);
-        if (coins % 10 === 0 && !(TEST && window.fragile)) {
-          boost = adventure?1.55:3.2;
-          if(adventure)rushGuard=.8;
-          sound.fx("boost");
-          if (coins === 10 && prev !== 0) flash("RUSH!");
-        }
+        earn(relic?.double ? 2 : 1);
       }
     } else if (e.type === "bouncer") {
       if (dx < 1.9 && !h && !e.used && dz > -0.2)
@@ -1146,7 +1328,6 @@ function step(dt) {
         e.used = true;
         h = Math.max(h, 0.95);
         vy = 13.4;
-        flip = 0.001;
         rider.bounce(-0.9);
         if (prev === 6) {
           addCombo("SHROOM BOUNCE", 1, true);
@@ -1163,26 +1344,13 @@ function step(dt) {
           h = rampHeight;
           vy = 12.65;
           rampHeight = 0;
-          flip = 0.001;
           rider.bounce(-0.7);
           sound.fx("ramp");
           fx.spray(s, x, h, 28);
         }
       }
     } else {
-      const center = ["island", "mesa", "boulder", "stump"].includes(e.type);
-      const low = e.type === "barrier",
-        truck = e.type === "tractor";
-      const radius = center
-        ? 3.14
-        : low
-          ? 1.79
-          : truck
-            ? 1.96
-            : e.type === "cactus" || e.type === "buoy"
-              ? 1.23
-              : 1.47;
-      if (!center && !e.passed && dz < -(low ? 0.54 : 1.18)) {
+      if (!wideHazard && !e.passed && dz < -(low ? 0.54 : 1.18)) {
         e.passed = true;
         if (dx > radius && dx < radius + 0.55 && h < 0.4 && boost === 0) {
           closeCalls++;
@@ -1193,12 +1361,12 @@ function step(dt) {
         }
       }
       if (
-        !(adventure && [1,2].includes(journey.power)) &&
+        relic !== relics[1] &&
         dx < radius &&
-        Math.abs(dz) < (center ? 3.2 : low ? 0.52 : 1.17) &&
-        h < (center ? 9 : low ? 1.13 : 2.76)
+        Math.abs(dz) < (wideHazard ? 3.2 : low ? 0.52 : 1.17) &&
+        h < top
       ) {
-        if (adventure ? rushGuard>0 || [0,4,6,7].includes(journey.power) : boost>0) {
+        if (adventure ? rushGuard > 0 : boost > 0) {
           e.o.visible = false;
           if (e.palm) e.palm.visible = false;
           fx.spray(s, e.x, 0.7, 36);
@@ -1221,6 +1389,7 @@ function step(dt) {
     }
   }
 }
+const fxState = {};
 function frame(dt) {
   if (state === "paused") {
     postfx.render(dt, biomeWeights, drive, fever ? 1 : 0);
@@ -1235,8 +1404,13 @@ function frame(dt) {
   const menu = state === "menu" || state === "help" || state === "outfits";
   if (state === "play") {
     const simDt = Math.min(dt, 0.05);
-    for (let a = simDt; a > 0 && state === "play"; a -= 1 / 100)
-      step(Math.min(0.01, a));
+    // One step per frame at 60-120 fps. Slow or very fast frames are split, so
+    // the sled never skips past a ramp or barrier between two checks.
+    const steps =
+      simDt > 0
+        ? Math.ceil(Math.max(1, simDt / 0.0201, (speed * simDt) / 0.5))
+        : 0;
+    for (let i = 0; i < steps && state === "play"; i++) step(simDt / steps);
     hud();
     flushSaves(false);
   } else if (state === "crash") {
@@ -1251,7 +1425,6 @@ function frame(dt) {
   const floor = terrainHeight(s, x),
     roll = tilt(s, x);
   const y = h + rampHeight,
-    stunt = smooth(flip),
     manualSpin = trickSpin;
   carve = mix(carve, vx, 1 - Math.exp(-dt * 12));
   const lagoon = blend(s, 2);
@@ -1265,8 +1438,8 @@ function frame(dt) {
   rider.group.rotation.set(
     slope(s, x) * (1 - air) * (1 - lagoon * 0.72) +
       rampHeight * 0.19 +
-      air * 0.14 +
-      stunt * 2 * Math.PI +
+      // Nose up on launch, level on the way down.
+      air * (0.14 + clamp(vy * 0.021, -0.16, 0.26)) +
       manualSpin -
       crash * 4,
     (Math.PI + 0.38 + 0.09 * Math.sin(t * 0.98)) *
@@ -1276,20 +1449,20 @@ function frame(dt) {
     crash * 2 + roll * (1 - air),
     "YXZ",
   );
-  if (stunt || manualSpin) {
+  if (manualSpin) {
     // Rotate around the seated rider instead of the bottom of the sled.
     pivot.set(0, 0.72, 0).applyQuaternion(rider.group.quaternion);
     rider.group.position.sub(pivot);
     rider.group.position.y += 0.72;
   }
   rider.update(t, dt, vx / 11, air, menu, crash ? Math.min(1, crash * 2.5) : 0);
-  fx.update(dt, s, x, y, v, rush, {
-    shield: shieldActive,
-    magnet: magnetTime > 0,
-    adventure, floating:flying(),
-    glider: gliderTime > 0,
-    fever,
-  });
+  fxState.shield = shieldActive;
+  fxState.magnet = magnetTime > 0;
+  fxState.adventure = adventure;
+  fxState.floating = flying();
+  fxState.glider = gliderTime > 0;
+  fxState.fever = fever;
+  fx.update(dt, s, x, y, v, rush, fxState);
   if(!adventure)powerups.update(dt, s, x, y, t, menu);
   const rv = !adventure&&rivals.update(dt, s, x, y, v, boost, t, menu);
   if (state === "play" && rv) {
@@ -1340,7 +1513,9 @@ function frame(dt) {
   express.update(s, t, dt, x, menu);
   }
   toastTime = Math.max(0, toastTime - dt);
-  $("toast").style.opacity = Math.min(1, toastTime * 3);
+  setFade("toast", toastTime * 3);
+  popupHold = Math.max(0, popupHold - dt);
+  if (popupNext && !popupHold && state === "play") popup(...popupNext);
   if (popupTime > 0) {
     popupTime = Math.max(0, popupTime - dt);
     if (popupTime <= 0) $("popup")?.classList.remove("show");
@@ -1387,8 +1562,8 @@ function frame(dt) {
     .lerp(C_FOG_BLOOM, bloom);
   }
   banner = Math.max(0, banner - dt);
-  $("banner").style.opacity = Math.min(1, banner * 3);
-  $("burst").style.opacity = state === "play" ? rush * 0.27 + air * 0.1 : 0;
+  setFade("banner", banner * 3);
+  setFade("burst", state === "play" ? rush * 0.27 + air * 0.1 : 0);
   sound.update(v / 36, air, state === "play", adventure?journey.audio:zone(s), s);
   if (!(TEST && window.skipDraw)) {
     postfx.render(dt, biomeWeights, rush, fever ? 1 : 0);
@@ -1414,11 +1589,13 @@ function tick(ms) {
       }
       if (clock > 2.6) {
         const fps = frames / clock;
-        if (fps < 44 && scale > 0.78) {
+        if (fps < 52 && scale > 0.78) {
+          // Remember the size that was too heavy, so quality doesn't bounce back to it.
+          scaleCap = Math.max(0.78, scale - 0.04);
           scale = Math.max(0.78, scale * 0.9);
           resize();
-        } else if (fps > 55 && scale < 1) {
-          scale = Math.min(1, scale + 0.06);
+        } else if (fps > 57 && scale < scaleCap) {
+          scale = Math.min(scaleCap, scale + 0.06);
           resize();
         }
         clock = frames = 0;
@@ -1514,15 +1691,31 @@ const runWarm = () => {
     renderer.setScissorTest(false);
   });
 };
-// Draw starting world immediately for instant load without stalling on hidden-object compile.
-if (TEST) renderer.compile(scene, camera);
-frame(0);
-if(!TEST && !sky.image){
-  // Avoid exposing a black sky on cold starts while decoding the embedded image.
-  const ready=()=>{ if(sky.image){frame(0);$("loading").hidden=true;}else requestAnimationFrame(ready); };
-  requestAnimationFrame(ready);
-  setTimeout(()=>{$("loading").hidden=true;},800);
-}else $("loading").hidden = true;
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+function open() {
+  frame(0);
+  $("loading").hidden = true;
+  if (!TEST || !location.search) requestAnimationFrame(tick);
+}
+if (TEST) {
+  renderer.compile(scene, camera);
+  open();
+} else {
+  // Start every opening shader at once and wait without blocking the page.
+  // Drawing right away would compile them one by one and freeze the phone.
+  let shaders;
+  try {
+    shaders = renderer.compileAsync(scene, camera).catch(() => {});
+  } catch {}
+  // Also avoid a black sky while the embedded image decodes.
+  const image = (async () => {
+    while (!sky.image) await wait(8);
+  })();
+  Promise.all([
+    Promise.race([shaders, wait(6000)]),
+    Promise.race([image, wait(800)]),
+  ]).then(open);
+}
 if (TEST) {
   runWarm();
 } else if (typeof requestIdleCallback === "function") {
@@ -1530,4 +1723,3 @@ if (TEST) {
 } else {
   setTimeout(runWarm, 180);
 }
-if (!TEST || !location.search) requestAnimationFrame(tick);

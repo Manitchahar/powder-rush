@@ -790,7 +790,7 @@ diffuseColor.rgb=mix(vDye.rgb,vInk,max(inked,hem));`,
   };
   shade.customProgramCacheKey = () => "festival-cloth-shadow";
   flagMesh.customDepthMaterial = shade;
-  flagMesh.castShadow = true;
+  flagMesh.castShadow = false;
 
   // Ropes
   const ropes = batch(new T.CylinderGeometry(1, 1, 1, 4, 18, true), 18);
@@ -922,7 +922,7 @@ void main(){
     MASTS,
   );
   masts.frustumCulled = false;
-  masts.castShadow = true;
+  masts.castShadow = false;
   masts.instanceMatrix.setUsage(T.DynamicDrawUsage);
   masts.setMatrixAt(0, matrix);
   masts.count = 1;

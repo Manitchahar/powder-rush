@@ -125,14 +125,14 @@ function createBatch(track, matDefs) {
     box: (b, c, w, h, d, x, y, z, rx, ry, rz) =>
       add(b, new T.BoxGeometry(w, h, d), c, x, y, z, rx, ry, rz),
     cyl: (b, c, rt, rb, h, seg, x, y, z, rx, ry, rz) =>
-      add(b, new T.CylinderGeometry(rt, rb, h, seg > 6 ? max(5, Math.round(seg * 0.62)) : seg), c, x, y, z, rx, ry, rz),
+      add(b, new T.CylinderGeometry(rt, rb, h, seg > 5 ? max(4, Math.round(seg * 0.42)) : seg), c, x, y, z, rx, ry, rz),
     sph: (b, c, r, ws, hs, x, y, z, sx, sy, sz) =>
       add(
         b,
         new T.SphereGeometry(
           r,
-          ws > 6 ? max(6, Math.round(ws * 0.6)) : ws,
-          hs > 5 ? max(4, Math.round(hs * 0.6)) : hs,
+          ws > 5 ? max(5, Math.round(ws * 0.42)) : ws,
+          hs > 4 ? max(3, Math.round(hs * 0.42)) : hs,
         ),
         c,
         x,
@@ -146,17 +146,17 @@ function createBatch(track, matDefs) {
         sz,
       ),
     ico: (b, c, r, detail, x, y, z, sx, sy, sz, rx, ry, rz) =>
-      add(b, new T.IcosahedronGeometry(r, r < 4 && detail > 0 ? detail - 1 : detail), c, x, y, z, rx, ry, rz, sx, sy, sz),
+      add(b, new T.IcosahedronGeometry(r, 0), c, x, y, z, rx, ry, rz, sx, sy, sz),
     cone: (b, c, r, h, seg, x, y, z, rx, ry, rz) =>
-      add(b, new T.ConeGeometry(r, h, seg > 5 ? max(4, Math.round(seg * 0.62)) : seg), c, x, y, z, rx, ry, rz),
+      add(b, new T.ConeGeometry(r, h, seg > 5 ? max(4, Math.round(seg * 0.42)) : seg), c, x, y, z, rx, ry, rz),
     torus: (b, c, r, tube, rs, ts, arc, x, y, z, rx, ry, rz) =>
       add(
         b,
         new T.TorusGeometry(
           r,
           tube,
-          rs > 5 ? max(4, Math.round(rs * 0.72)) : rs,
-          ts > 10 ? max(8, Math.round(ts * 0.56)) : ts,
+          rs > 4 ? max(3, Math.round(rs * 0.48)) : rs,
+          ts > 8 ? max(6, Math.round(ts * 0.42)) : ts,
           arc,
         ),
         c,
@@ -178,8 +178,8 @@ function createBatch(track, matDefs) {
         if (!merged) continue;
         track.geo(merged);
         const m = new T.Mesh(merged, mats[k]);
-        m.receiveShadow = true;
-        if (sset.has(k)) m.castShadow = true;
+        m.receiveShadow = false;
+        m.castShadow = false;
         parent.add(m);
         out[k] = m;
       }
@@ -1607,7 +1607,7 @@ function buildClockworkCity() {
   for (const side of [-1, 1]) {
     b.box("iron", 0x262c38, 1.35, 0.48, SET_LEN + 18, side * 6.85, 0.24, -104);
     b.box("brass", 0xd6a43c, 0.32, 0.22, SET_LEN + 16, side * 6.24, 0.56, -104);
-    for (let z = 0; z >= -208; z -= 16) {
+    for (let z = 0; z >= -208; z -= 26) {
       b.cyl("iron", 0x242936, 0.16, 0.28, 4.6, 8, side * 7.25, 2.3, z);
       b.cyl("brass", 0xd8a63c, 0.28, 0.22, 0.35, 8, side * 7.25, 4.65, z);
       b.sph("glow", 0xffc057, 0.36, 8, 6, side * 7.25, 5.05, z);
@@ -1680,7 +1680,7 @@ function buildClockworkCity() {
     b.cone("verdigris", 0x3b8c7e, 6.2, th * 0.34, 8, tx, th * 0.89, tz);
     b.cyl("brass", 0xd8a63c, 0.24, 0.42, 6.5, 8, tx, th * 1.06 + 2.2, tz);
     // Glowing clock dial facing down the track (+Z)
-    const dial = new T.Mesh(track.geo(new T.CircleGeometry(3.8, 16)), dialMat);
+    const dial = new T.Mesh(track.geo(new T.CircleGeometry(3.8, 10)), dialMat);
     dial.position.set(tx, th * 0.62, tz + 4.72);
     group.add(dial);
     const minH = new T.Mesh(handGeo, handMat);
@@ -1705,7 +1705,7 @@ function buildClockworkCity() {
     pvg.position.set(0, 28.8, pz);
     const rod = new T.Mesh(track.geo(new T.BoxGeometry(0.45, 10.6, 0.35)), brassMat);
     rod.position.y = -5.3;
-    const bob = new T.Mesh(track.geo(new T.CylinderGeometry(2.1, 2.1, 0.55, 12)), brassMat);
+    const bob = new T.Mesh(track.geo(new T.CylinderGeometry(2.1, 2.1, 0.55, 7)), brassMat);
     bob.rotation.x = PI / 2;
     bob.position.y = -10.8;
     pvg.add(rod, bob);
@@ -1737,12 +1737,12 @@ function buildClockworkCity() {
   }
   b.box("brass", 0xd8a63c, 32, 2.4, 4.2, 0, 18.6, belfryZ);
   // Central glowing rose-window clock face high overhead
-  const roseDial = new T.Mesh(track.geo(new T.CircleGeometry(4.6, 16)), dialMat);
+  const roseDial = new T.Mesh(track.geo(new T.CircleGeometry(4.6, 10)), dialMat);
   roseDial.position.set(0, 23.2, belfryZ + 1.8);
   group.add(roseDial);
 
   // Twin giant golden resonance bells & striker hammers (y >= 19m)
-  const bellGeo = track.geo(new T.CylinderGeometry(1.1, 2.6, 3.6, 10));
+  const bellGeo = track.geo(new T.CylinderGeometry(1.1, 2.6, 3.6, 6));
   const hammerGeo = track.geo(new T.BoxGeometry(0.45, 4.4, 0.45));
   hammerGeo.translate(0, 2.2, 0);
   const hammers = [];

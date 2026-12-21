@@ -129,17 +129,17 @@ function makeKit(palette, tracker) {
     push(new T.BoxGeometry(w, h, d), c, b, x, y, z, rx, ry, rz);
   }
   function cyl(c, b, rt, rb, h, seg, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
-    push(new T.CylinderGeometry(rt, rb, h, seg > 6 ? max(5, Math.round(seg * 0.62)) : seg), c, b, x, y, z, rx, ry, rz);
+    push(new T.CylinderGeometry(rt, rb, h, seg > 5 ? max(4, Math.round(seg * 0.42)) : seg), c, b, x, y, z, rx, ry, rz);
   }
   function cone(c, b, r, h, seg, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
-    push(new T.ConeGeometry(r, h, seg > 5 ? max(4, Math.round(seg * 0.62)) : seg), c, b, x, y, z, rx, ry, rz);
+    push(new T.ConeGeometry(r, h, seg > 5 ? max(4, Math.round(seg * 0.42)) : seg), c, b, x, y, z, rx, ry, rz);
   }
   function sphere(c, b, r, wSeg, hSeg, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1, rx = 0, ry = 0, rz = 0) {
     push(
       new T.SphereGeometry(
         r,
-        wSeg > 6 ? max(6, Math.round(wSeg * 0.58)) : wSeg,
-        hSeg > 5 ? max(4, Math.round(hSeg * 0.58)) : hSeg,
+        wSeg > 5 ? max(5, Math.round(wSeg * 0.42)) : wSeg,
+        hSeg > 4 ? max(3, Math.round(hSeg * 0.42)) : hSeg,
       ),
       c,
       b,
@@ -155,15 +155,15 @@ function makeKit(palette, tracker) {
     );
   }
   function ico(c, b, r, detail, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1, ry = 0) {
-    push(new T.IcosahedronGeometry(r, r < 3 && detail > 0 ? detail - 1 : detail), c, b, x, y, z, 0, ry, 0, sx, sy, sz);
+    push(new T.IcosahedronGeometry(r, 0), c, b, x, y, z, 0, ry, 0, sx, sy, sz);
   }
   function torus(c, b, r, tube, rs, ts, arc, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
     push(
       new T.TorusGeometry(
         r,
         tube,
-        rs > 5 ? max(4, Math.round(rs * 0.68)) : rs,
-        ts > 10 ? max(8, Math.round(ts * 0.58)) : ts,
+        rs > 4 ? max(3, Math.round(rs * 0.48)) : rs,
+        ts > 8 ? max(6, Math.round(ts * 0.42)) : ts,
         arc,
       ),
       c,
@@ -178,11 +178,11 @@ function makeKit(palette, tracker) {
   }
   function lathe(c, b, pts, seg, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
     const v = pts.map(([px, py]) => new T.Vector2(px, py));
-    push(new T.LatheGeometry(v, seg > 8 ? max(6, Math.round(seg * 0.58)) : seg), c, b, x, y, z, rx, ry, rz);
+    push(new T.LatheGeometry(v, seg > 6 ? max(5, Math.round(seg * 0.42)) : seg), c, b, x, y, z, rx, ry, rz);
   }
   function extrude(c, b, shape, depth, curveSeg, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
     push(
-      new T.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: min(curveSeg, 3) }),
+      new T.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: min(curveSeg, 2) }),
       c,
       b,
       x,
@@ -193,10 +193,10 @@ function makeKit(palette, tracker) {
       rz,
     );
   }
-  function tube(c, b, curve, tSeg, r, rSeg = 6, closed = false) {
-    push(new T.TubeGeometry(curve, max(10, Math.round(tSeg * 0.58)), r, max(4, rSeg - 1), closed), c, b);
+  function tube(c, b, curve, tSeg, r, rSeg = 4, closed = false) {
+    push(new T.TubeGeometry(curve, max(8, Math.round(tSeg * 0.42)), r, max(3, min(rSeg, 4)), closed), c, b);
   }
-  function beamBetween(c, b, ax, ay, az, bx, by, bz, r, seg = 6) {
+  function beamBetween(c, b, ax, ay, az, bx, by, bz, r, seg = 4) {
     const dx = bx - ax, dy = by - ay, dz = bz - az;
     const len = sqrt(dx * dx + dy * dy + dz * dz);
     if (len < 0.01) return;
@@ -219,7 +219,7 @@ function makeKit(palette, tracker) {
       if (!merged) continue;
       tracker.geo(merged);
       const mesh = new T.Mesh(merged, palette[key]);
-      mesh.castShadow = castShadow && key !== "glow" && key !== "alpha" && key !== "matte";
+      mesh.castShadow = false;
       mesh.receiveShadow = receiveShadow && key !== "glow";
       if (key === "alpha") mesh.renderOrder = 2;
       target.add(mesh);
@@ -274,7 +274,7 @@ function makeInstanced(parent, tracker, geo, mat, count, castShadow = false) {
   tracker.mat(mat);
   const im = new T.InstancedMesh(geo, mat, count);
   im.instanceMatrix.setUsage(T.DynamicDrawUsage);
-  im.castShadow = castShadow;
+  im.castShadow = false;
   im.frustumCulled = false;
   parent.add(im);
   return im;
@@ -570,9 +570,9 @@ function buildAmusementPark(group, tracker) {
         }
       }
     }
-    kit.tube(railHex, "gloss", new T.CatmullRomCurve3(leftPts), samples, 0.2, 6, false);
-    kit.tube(railHex, "gloss", new T.CatmullRomCurve3(rightPts), samples, 0.2, 6, false);
-    kit.tube(tieHex, "metal", new T.CatmullRomCurve3(spinePts), samples, 0.34, 7, false);
+    kit.tube(railHex, "gloss", new T.CatmullRomCurve3(leftPts), samples, 0.2, 4, false);
+    kit.tube(railHex, "gloss", new T.CatmullRomCurve3(rightPts), samples, 0.2, 4, false);
+    kit.tube(tieHex, "metal", new T.CatmullRomCurve3(spinePts), samples, 0.34, 4, false);
   }
   buildTrackFromFrames(heroFrames, RED, CREAM, WHITE, 0.92, true);
 
@@ -677,8 +677,8 @@ function buildAmusementPark(group, tracker) {
   ferrisBase.add(ferrisRotor);
   const fRotKit = makeKit(pal, tracker);
   for (const zs of [-2.0, 2.0]) {
-    fRotKit.torus(WHITE, "metal", 19.5, 0.42, 6, 40, TAU, 0, 0, zs);
-    fRotKit.torus(GOLD, "glow", 16.0, 0.2, 5, 32, TAU, 0, 0, zs);
+    fRotKit.torus(WHITE, "metal", 19.5, 0.42, 4, 22, TAU, 0, 0, zs);
+    fRotKit.torus(GOLD, "glow", 16.0, 0.2, 3, 18, TAU, 0, 0, zs);
   }
   const GONDOLAS = 14;
   for (let i = 0; i < GONDOLAS; i++) {

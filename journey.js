@@ -22,6 +22,42 @@ const hazards=["barrier","barrier","crystal","buoy","crystal","barrier","barrier
 // Matches the collision radii in main.js.
 const reach={barrier:1.79,buoy:1.23,cactus:1.23,boulder:3.14,stump:3.14};
 const smooth=T.MathUtils.smoothstep;
+// Which worlds share each light mood.
+const DARK=[2,8,13,18,20,21,22,23],SEA=[3],SKY_WORLDS=[4,5,24],HOME=[1,7,16,17],LAVA=[13],WOODS=[0,10,11],GLOW=[2,18,22],DUSK=[14,15,16,19],HOUSE=[1],HAZE=[7,16,17];
+const scheduleIdle=fn=>{
+ if(typeof window.requestIdleCallback==="function")window.requestIdleCallback(fn,{timeout:260});
+ else requestAnimationFrame(()=>setTimeout(fn,0));
+};
+
+// All coins of a chapter are one instanced draw. Buffers are reused between chapters.
+function createCoinPool(){
+ let geometry=null,material=null;
+ const free=[],all=new Set();
+ function take(count){
+  const fit=free.findIndex(m=>m.instanceMatrix.count>=count);
+  if(fit>=0)return free.splice(fit,1)[0];
+  if(!geometry){const coin=prop("coin");geometry=coin.geometry;material=coin.material;}
+  // A bigger chapter replaces a spare mesh that is too small, so the pool never grows without end.
+  const old=free.pop();
+  if(old){all.delete(old);old.dispose();}
+  const mesh=new T.InstancedMesh(geometry,material,Math.max(96,count));
+  mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  mesh.instanceMatrix.array.fill(0);
+  mesh.frustumCulled=mesh.castShadow=mesh.receiveShadow=false;
+  mesh.count=0;mesh.visible=false;
+  all.add(mesh);
+  return mesh;
+ }
+ function give(mesh){
+  mesh.count=0;mesh.visible=false;
+  free.push(mesh);
+ }
+ function dispose(){
+  for(const mesh of all){mesh.removeFromParent();mesh.dispose();}
+  all.clear();free.length=0;
+ }
+ return {take,give,dispose};
+}
 
 function roadMaterial(id,clock){
  const water=[3,8,9].includes(id);
@@ -83,6 +119,7 @@ export function createJourney(scene,opts={}){
  const isCoarse=opts.isCoarse??(typeof matchMedia==="function"&&matchMedia("(pointer: coarse)").matches);
  const warm=opts.warm??null;
  const root=new T.Group();scene.add(root);root.visible=false;
+ const coinPool=createCoinPool();
  const clock={value:0}, pool=new Map(), mats=new Map(), warmed=new Set();
  let legends=null;
  const ensureLegends=()=>legends||(legends=createLegends(root));
@@ -146,7 +183,7 @@ export function createJourney(scene,opts={}){
    return r;
  }
  function newSet(id,index){
-   const place=acquire(id),group=new T.Group(),targets=[];
+   const place=acquire(id),group=new T.Group(),targets=[],coins=[];
    const base=index*chapter;
    group.add(place.group);root.add(group);
    if(id!==4 && id!==22){
@@ -159,6 +196,11 @@ export function createJourney(scene,opts={}){
       o.position.set(x,h,-d);group.add(o);
       const e={s:base+d,x,h,o,type};targets.push(e);
       return e;
+   }
+   // A coin has no scene object. Its "o" only carries what the magnet and pickup code use.
+   function coin(d,x,h){
+      const e={s:base+d,x,h,o:{visible:true,position:new T.Vector3(x,h,-d)},type:"coin"};
+      targets.push(e);coins.push(e);
    }
    if(id===1)for(const d of [8,92,197])add("glass",d,0,4.98,new T.Mesh(glassGeo,glassMat));
    const type=hazards[id],far=reach[type]>3,gap=(reach[type]??1.47)+(far?1.35:1.2);
@@ -173,7 +215,7 @@ export function createJourney(scene,opts={}){
      add(pad?"bouncer":"ramp",d,x);
      for(let k=5;k<26;k+=4){
        const air=(k-(pad?0:1.63))/22;
-       add("coin",d+k,x,(pad?1.7:2.17)+(pad?13.4:12.65)*air-10*air*air);
+       coin(d+k,x,(pad?1.7:2.17)+(pad?13.4:12.65)*air-10*air*air);
      }
    }
    for(const [d,x,kind] of plan){
@@ -200,18 +242,46 @@ export function createJourney(scene,opts={}){
    for(let d=4;d<=204;d+=4){
      if(d===104&&relic)continue;
      const height=mode?altitude(d,index):.89;
-     add("coin",d,line(d),height);
+     coin(d,line(d),height);
    }
    const nextId=nextWorld(id,index);
    const special=relic?{id:index===0?(id===0?0:id===3?2:id===4?1:id%8):(seed+Math.floor(index/3)*5)%8,x:line(104),y:mode?altitude(104,index):1.33,s:base+104}:null;
-   return {group,place,id,index,base,targets,special,nextId,mode,prepped:false,prepLeg:false};
+   const coinMesh=coinPool.take(coins.length);
+   group.add(coinMesh);
+   return {group,place,id,index,base,targets,coins,coinMesh,special,nextId,mode,prepped:false,prepLeg:false};
  }
  function release(set){
    if(!set)return;
    set.group.remove(set.place.group);
    root.remove(set.group);
    set.group.clear();
-   set.targets.length=0;
+   coinPool.give(set.coinMesh);
+   set.targets.length=set.coins.length=0;
+ }
+ // Writes only the coins in view, packed from slot 0. Nothing is allocated here.
+ function drawCoins(set,s,t,menu){
+   const mesh=set.coinMesh,m=mesh.instanceMatrix.array;
+   let i=0;
+   for(const e of set.coins){
+     const o=e.o,ahead=e.s-s;
+     if(!o.visible)continue;
+     if(ahead<=-1.8){o.visible=false;continue;}
+     if(ahead>=94||(menu&&e.s<18))continue;
+     const size=smooth(ahead,-2,1)*(1-smooth(ahead,65,94));
+     const turn=.9*Math.sin(2.5*t+e.s*.24),c=Math.cos(turn)*size,k=Math.sin(turn)*size;
+     o.position.y=e.h+.068*Math.sin(t*4+e.s*.28);
+     m[i]=c;m[i+2]=-k;
+     m[i+5]=size;
+     m[i+8]=k;m[i+10]=c;
+     m[i+12]=o.position.x;m[i+13]=o.position.y;m[i+14]=o.position.z;m[i+15]=1;
+     i+=16;
+   }
+   mesh.count=i/16;
+   mesh.visible=i>0;
+   if(!i)return;
+   mesh.instanceMatrix.clearUpdateRanges();
+   mesh.instanceMatrix.addUpdateRange(0,i);
+   mesh.instanceMatrix.needsUpdate=true;
  }
  function reset(id,runSeed){
    release(behind);release(here);release(next);
@@ -233,10 +303,6 @@ export function createJourney(scene,opts={}){
      if(!powerLeft)kit=-1;
    }
    const d=s-here.base;
-   const scheduleIdle=fn=>{
-     if(typeof window.requestIdleCallback==="function")window.requestIdleCallback(fn,{timeout:260});
-     else requestAnimationFrame(()=>setTimeout(fn,0));
-   };
    // Prepare and asynchronously compile the single upcoming world early.
    if(!here.prepped && !next && d>30){
      const active=here, target=here.nextId;
@@ -275,18 +341,13 @@ export function createJourney(scene,opts={}){
      apron.material=getRoadMat(here.id);
      apron.position.z=s;
    }
-   for(const set of [behind,here,next]){
+   for(let leg=0;leg<3;leg++){
+     const set=leg===0?behind:leg===1?here:next;
      if(!set)continue;
      const d=s-set.base;
      set.group.position.z=d;
      set.place.update(d,t,dt,x,y);
-     for(const e of set.targets){
-       if(!e.o.visible||e.type!=="coin")continue;
-       e.o.visible=e.s>s-1.8;
-       e.o.rotation.y=.9*Math.sin(2.5*t+e.s*.24);
-       e.o.position.y=e.h+.068*Math.sin(t*4+e.s*.28);
-       e.o.scale.setScalar(menu&&e.s<18?0:smooth(e.s-s,-2,1)*(1-smooth(e.s-s,65,94)));
-     }
+     drawCoins(set,s,t,menu);
    }
    const item=here.special;
    if(!legends && !menu && (kit>=0 || here.mode || (item && item.s-s<65 && item.s>s-2))){
@@ -305,13 +366,14 @@ export function createJourney(scene,opts={}){
    const a=here.id,b=next?.id??a;
    const k=smooth(s-here.base,186,208);
    const inSet=ids=>Number(ids.includes(a))*(1-k)+Number(ids.includes(b))*k;
-   const dark=inSet([2,8,13,18,20,21,22,23]),sea=inSet([3]),sky=inSet([4,5,24]),home=inSet([1,7,16,17]),lava=inSet([13]),woods=inSet([0,10,11]);
-   const night=dark*.86,wet=sea+.47*sky,glow=inSet([2,18,22]);
-   const dusk=inSet([14,15,16,19])*.58;
-   Object.assign(weights,{night,bloom:glow,wet,hot:0,ember:lava,exposure:.9+.1*dark+.04*home-.07*sky+.12*sea});
+   const dark=inSet(DARK),sea=inSet(SEA),sky=inSet(SKY_WORLDS),home=inSet(HOME),lava=inSet(LAVA),woods=inSet(WOODS);
+   const night=dark*.86,wet=sea+.47*sky,glow=inSet(GLOW);
+   const dusk=inSet(DUSK)*.58;
+   weights.night=night;weights.bloom=glow;weights.wet=wet;weights.hot=0;weights.ember=lava;
+   weights.exposure=.9+.1*dark+.04*home-.07*sky+.12*sea;
    skyUpdate(t,night,dusk,0,wet,lava,glow);
    scene.fog.color.set(0xffecd1).lerp(nextColor.set(0x95daff),sky).lerp(nextColor.set(0x293259),dark).lerp(nextColor.set(0x137c9e),sea).lerp(nextColor.set(0xe95719),lava);
-   scene.fog.density=.0068+.0095*dark+.013*sea-.002*inSet([1])+.002*inSet([7,16,17]);
+   scene.fog.density=.0068+.0095*dark+.013*sea-.002*inSet(HOUSE)+.002*inSet(HAZE);
    sun.color.set(0xffeed1).lerp(nextColor.set(0x809aff),dark).lerp(nextColor.set(0x80fff4),sea);
    sun.intensity=1.88-.74*dark-.4*home-.6*sea;
    rim.color.set(0xfff2db).lerp(nextColor.set(0x3baeff),sea).lerp(nextColor.set(0xc580ff),dark);
@@ -323,7 +385,12 @@ export function createJourney(scene,opts={}){
    shaft.intensity=home*17+dark*30+sea*18;
    shaft.color.set(0xffb456).lerp(nextColor.set(0x52eaff),sea+dark);
  }
- return {reset,advance,animate,take,lighting,
+ function dispose(){
+   release(behind);release(here);release(next);
+   behind=here=next=null;root.visible=false;
+   coinPool.dispose();
+ }
+ return {reset,advance,animate,take,lighting,dispose,
   get id(){return here?.id??-1},get active(){return root.visible},get mode(){return here?.mode??""},get index(){return n},
   get nextId(){return here?.nextId??0},get choices(){return here?[here.nextId,here.nextId]:[]},get selected(){return -1},get power(){return kit},get life(){return powerLeft/5.5},
   get audio(){return sounds[here.id]},get targets(){return here.targets},get chain(){return chain},ring(){return ++chain},

@@ -74,7 +74,7 @@ function bone(a, b, r1, r2, color, color2 = color) {
   const A = new T.Vector3(...a),
     d = new T.Vector3(...b).sub(A),
     len = d.length();
-  const o = part(new T.CylinderGeometry(r2, r1, len, 8), color, [0, 0, 0], [1, 1, 1], [0, 0, 0], color2);
+  const o = part(new T.CylinderGeometry(r2, r1, len, 6), color, [0, 0, 0], [1, 1, 1], [0, 0, 0], color2);
   o.m.compose(
     A.addScaledVector(d, 0.5),
     new T.Quaternion().setFromUnitVectors(UP, d.normalize()),
@@ -145,11 +145,11 @@ function sheet(nu, nv, fn, c1, c2) {
   return g;
 }
 
-const ball = new T.SphereGeometry(1, 10, 7),
+const ball = new T.SphereGeometry(1, 7, 5),
   gemGeo = new T.OctahedronGeometry(1),
-  cone = new T.ConeGeometry(1, 1, 7),
+  cone = new T.ConeGeometry(1, 1, 5),
   box = new T.BoxGeometry(1, 1, 1);
-const ring = (r, w, seg = 32) => new T.TorusGeometry(r, w, 6, seg);
+const ring = (r, w, seg = 20) => new T.TorusGeometry(r, w, 4, Math.min(seg, 18));
 const FLAT = [Math.PI / 2, 0, 0],
   ONE = [1, 1, 1],
   NONE = [0, 0, 0];
@@ -286,8 +286,8 @@ function membraneWing(c1, c2, boneA, boneB, skin, solid) {
   const fingers = 4,
     spread = (u) => lerp(Math.PI / 2, -0.12, u);
   const inner = sheet(
-      12,
       7,
+      4,
       (u, v) => {
         const z0 = lerp(-0.25, -0.85, u),
           z1 = lerp(1.05, 0.95, u) - 0.24 * sin(Math.PI * u);
@@ -297,8 +297,8 @@ function membraneWing(c1, c2, boneA, boneB, skin, solid) {
       c2,
     ),
     outer = sheet(
-      28,
-      7,
+      16,
+      4,
       (u, v) => {
         const f = (u * fingers) % 1,
           a = spread(u),
@@ -354,8 +354,8 @@ function membraneWing(c1, c2, boneA, boneB, skin, solid) {
 
 function featherGeo(c1, c2, width) {
   return sheet(
-    10,
-    4,
+    5,
+    2,
     (u, v) => {
       const side = v * 2 - 1,
         w = width * Math.pow(sin(Math.PI * Math.min(1, 0.06 + u * 0.93)), 0.55) * (0.72 + 0.28 * u);
@@ -471,8 +471,8 @@ const starGeo = polygon(
 function crownGeo() {
   const G = 0xffb81c,
     parts = [
-      part(new T.CylinderGeometry(0.62, 0.55, 0.26, 22, 1, true), 0xe58a08, [0, -0.25, 0], ONE, NONE, G),
-      part(new T.CylinderGeometry(0.57, 0.5, 0.26, 22, 1, true), 0x7c2ee0, [0, -0.25, 0]),
+      part(new T.CylinderGeometry(0.62, 0.55, 0.26, 12, 1, true), 0xe58a08, [0, -0.25, 0], ONE, NONE, G),
+      part(new T.CylinderGeometry(0.57, 0.5, 0.26, 12, 1, true), 0x7c2ee0, [0, -0.25, 0]),
       part(ring(0.56, 0.05), 0xffd95a, [0, -0.38, 0], ONE, FLAT),
       part(ring(0.62, 0.045), 0xffd95a, [0, -0.12, 0], ONE, FLAT),
     ];
@@ -495,8 +495,8 @@ function mushroomCap() {
     pts.push(new T.Vector2(sin(a) * (1 + 0.06 * sin(a * 3)), cos(a) * 0.72));
   }
   const parts = [
-    part(new T.LatheGeometry(pts, 20), 0xf0449f, NONE, ONE, NONE, 0x7a22d6),
-    part(new T.CylinderGeometry(0.98, 0.25, 0.16, 20, 1), 0xffb9a0, [0, -0.17, 0], ONE, NONE, 0xffe9c2),
+    part(new T.LatheGeometry(pts, 12), 0xf0449f, NONE, ONE, NONE, 0x7a22d6),
+    part(new T.CylinderGeometry(0.98, 0.25, 0.16, 12, 1), 0xffb9a0, [0, -0.17, 0], ONE, NONE, 0xffe9c2),
     part(ring(0.985, 0.055), 0xffd35a, [0, -0.11, 0], ONE, FLAT),
   ];
   for (let i = 0; i < 26; i++) {
@@ -677,7 +677,7 @@ function createDragon(mats, wings) {
 
   // Gold-trimmed saddle and tucked legs
   const kit = [
-    part(new T.TorusGeometry(0.62, 0.05, 6, 22), G, [0, -0.02, 0], [1, 1, 0.5], FLAT),
+    part(new T.TorusGeometry(0.62, 0.05, 4, 14), G, [0, -0.02, 0], [1, 1, 0.5], FLAT),
     part(ball, 0x5b1a78, [0, -0.07, 0], [0.6, 0.12, 0.62]),
   ];
   for (const d of [-1, 1])
@@ -809,7 +809,7 @@ export function createLegends(scene) {
     crown = crownGeo(),
     cap = mushroomCap(),
     disc = discMaterial(),
-    discGeo = new T.RingGeometry(0.4, 1, 36, 2);
+    discGeo = new T.RingGeometry(0.4, 1, 20, 1);
 
   /* ----- transformations ----- */
   const root = new T.Group(),
@@ -1072,9 +1072,9 @@ export function createLegends(scene) {
     const hat = mesh(cap, mats.solid),
       sprouts = swarm(
         [
-          part(new T.CylinderGeometry(0.06, 0.1, 0.3, 10), 0xffe3b8, [0, 0.15, 0], ONE, NONE, 0xfff6dc),
+          part(new T.CylinderGeometry(0.06, 0.1, 0.3, 7), 0xffe3b8, [0, 0.15, 0], ONE, NONE, 0xfff6dc),
           part(
-            new T.SphereGeometry(0.2, 16, 8, 0, TAU, 0, Math.PI / 2),
+            new T.SphereGeometry(0.2, 10, 5, 0, TAU, 0, Math.PI / 2),
             0xff5fae,
             [0, 0.27, 0],
             [1, 0.9, 1],
@@ -1128,7 +1128,7 @@ export function createLegends(scene) {
         0.88 * Math.min(1, k * 7) * Math.pow(1 - k, 0.8),
       ]),
       shock = mesh(
-        new T.SphereGeometry(1, 18, 12, 0, TAU, 0, Math.PI * 0.55),
+        new T.SphereGeometry(1, 10, 6, 0, TAU, 0, Math.PI * 0.55),
         shellMaterial(0xff4fa3, 2.2, 0.85),
       ),
       stars = swarm([part(starGeo, 0xffffff)], mats.gem, 7);
@@ -1214,7 +1214,7 @@ export function createLegends(scene) {
         return p;
       }),
       dome = mesh(
-        new T.SphereGeometry(1.04, 18, 10, 0, TAU, 0, Math.PI / 2),
+        new T.SphereGeometry(1.04, 10, 6, 0, TAU, 0, Math.PI / 2),
         shellMaterial(0x35d6ff, 2.6, 0.75),
       );
     dome.position.y = 0.36;
@@ -1318,7 +1318,7 @@ export function createLegends(scene) {
     const profile = (a) => [sin(a) * 0.56 * (1 - 0.17 * cos(a)), cos(a) * 0.74],
       pts = [];
     for (let i = 0; i <= 24; i++) pts.push(new T.Vector2(...profile(Math.PI * (1 - i / 24))));
-    const parts = [part(new T.LatheGeometry(pts, 18), 0x8c0f3c, NONE, ONE, NONE, 0xff5a2a)],
+    const parts = [part(new T.LatheGeometry(pts, 11), 0x8c0f3c, NONE, ONE, NONE, 0xff5a2a)],
       n = new T.Vector3();
     for (let row = 1; row < 11; row++) {
       const a = (row / 11.3) * Math.PI,
@@ -1490,8 +1490,8 @@ export function createLegends(scene) {
       top = mesh(cap, mats.solid),
       stem = mesh(
         bake([
-          part(new T.LatheGeometry(stemLine.map((p) => new T.Vector2(...p)), 16), 0xffc98a, NONE, ONE, NONE, 0xfff4d8),
-          part(new T.CylinderGeometry(0.24, 0.46, 0.14, 16, 1, true), 0xff9fc4, [0, -0.12, 0], ONE, NONE, 0xffe9c2),
+          part(new T.LatheGeometry(stemLine.map((p) => new T.Vector2(...p)), 10), 0xffc98a, NONE, ONE, NONE, 0xfff4d8),
+          part(new T.CylinderGeometry(0.24, 0.46, 0.14, 10, 1, true), 0xff9fc4, [0, -0.12, 0], ONE, NONE, 0xffe9c2),
           part(ring(0.45, 0.03, 32), 0xffd35a, [0, -0.19, 0], ONE, FLAT),
         ]),
         mats.feather,
@@ -1552,7 +1552,8 @@ export function createLegends(scene) {
   stage.add(aura, ...hoops, beads);
 
   root.traverse((o) => {
-    if (o.isMesh && (o.material.isMeshStandardMaterial || o.material === mats.dark)) o.castShadow = true;
+    // Only solid opaque hero meshes cast shadows; skip transparent membranes, fins, feathers, and tiny swarms.
+    if (o.isMesh && !o.isInstancedMesh && (o.material === mats.solid || o.material === mats.scales || o.material === mats.dark)) o.castShadow = true;
   });
 
   let shown = -1;

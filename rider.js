@@ -3,11 +3,29 @@
 import * as THREE from "three";
 import { kits, millinery } from "./gear.js";
 
+const isMobile =
+  (typeof matchMedia === "function" &&
+    (() => {
+      try {
+        return matchMedia("(pointer: coarse)").matches;
+      } catch {
+        return false;
+      }
+    })()) ||
+  (typeof innerWidth === "number" && innerWidth <= 820);
+
 const TAU = Math.PI * 2;
 const { clamp, lerp } = THREE.MathUtils;
 const smooth = (a, b, x) => {
   const t = clamp((x - a) / (b - a), 0, 1);
   return t * t * (3 - 2 * t);
+};
+const _rgb = [0, 0, 0];
+const mix3To = (out, a, b, t) => {
+  out[0] = a[0] + (b[0] - a[0]) * t;
+  out[1] = a[1] + (b[1] - a[1]) * t;
+  out[2] = a[2] + (b[2] - a[2]) * t;
+  return out;
 };
 const mix3 = (a, b, t) => [
   lerp(a[0], b[0], t),
@@ -26,12 +44,13 @@ const NAVY = hex(0x17223f),
 
 /* ---------- texture helpers ---------- */
 
-// fn(u, v) -> [r, g, b] in 0..1
+// fn(u, v, out) -> writes [r, g, b] in 0..1 (zero per-texel allocations when writing to out)
 function bakeTexture(w, h, fn, srgb = true) {
   const data = new Uint8Array(w * h * 4);
   for (let j = 0, k = 0; j < h; j++) {
+    const v = (j + 0.5) / h;
     for (let i = 0; i < w; i++) {
-      const c = fn((i + 0.5) / w, (j + 0.5) / h);
+      const c = fn((i + 0.5) / w, v, _rgb);
       data[k++] = clamp(c[0], 0, 1) * 255;
       data[k++] = clamp(c[1], 0, 1) * 255;
       data[k++] = clamp(c[2], 0, 1) * 255;
@@ -44,19 +63,42 @@ function bakeTexture(w, h, fn, srgb = true) {
   tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.generateMipmaps = true;
-  tex.anisotropy = 4;
+  tex.anisotropy = isMobile ? 1 : 4;
   tex.needsUpdate = true;
   return tex;
 }
 
 // Same, but fn receives the unit direction that SphereGeometry maps to that texel.
 function bakeSphere(w, h, fn) {
-  return bakeTexture(w, h, (u, v) => {
-    const phi = u * TAU,
-      th = (1 - v) * Math.PI,
-      s = Math.sin(th);
-    return fn(-Math.cos(phi) * s, Math.cos(th), Math.sin(phi) * s);
-  });
+  const sinTh = new Float32Array(h);
+  const cosTh = new Float32Array(h);
+  for (let j = 0; j < h; j++) {
+    const th = (1 - (j + 0.5) / h) * Math.PI;
+    sinTh[j] = Math.sin(th);
+    cosTh[j] = Math.cos(th);
+  }
+  const data = new Uint8Array(w * h * 4);
+  for (let j = 0, k = 0; j < h; j++) {
+    const s = sinTh[j],
+      y = cosTh[j];
+    for (let i = 0; i < w; i++) {
+      const phi = ((i + 0.5) / w) * TAU;
+      const c = fn(-Math.cos(phi) * s, y, Math.sin(phi) * s, _rgb);
+      data[k++] = clamp(c[0], 0, 1) * 255;
+      data[k++] = clamp(c[1], 0, 1) * 255;
+      data[k++] = clamp(c[2], 0, 1) * 255;
+      data[k++] = 255;
+    }
+  }
+  const tex = new THREE.DataTexture(data, w, h);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.anisotropy = isMobile ? 1 : 4;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 /* ---------- geometry helpers ---------- */
@@ -201,11 +243,11 @@ function jacket(id) {
     white = hex(id === 4 ? 0xffca3b : 0xffffff),
     seam = mix3(deep, [0, 0, 0], 0.32);
 
-  const map = bakeTexture(512, 128, (u, v) => {
+  const map = bakeTexture(isMobile ? 256 : 512, isMobile ? 64 : 128, (u, v, out) => {
     const b = v > 0.75 ? v - 1 : v; // 0 = outer equator, .25 = crown, .5 = inner
-    let c = mix3(deep, cobalt, smooth(-0.2, 0.12, b));
+    mix3To(out, deep, cobalt, smooth(-0.2, 0.12, b));
     // Bright cyan crown band
-    c = mix3(c, cyan, smooth(0.215, 0.225, b) * (1 - smooth(0.375, 0.385, b)));
+    mix3To(out, out, cyan, smooth(0.215, 0.225, b) * (1 - smooth(0.375, 0.385, b)));
     // Six tapering white swooshes sweeping up the outer wall, each with a cyan echo.
     const s = (u * 6) % 1;
     const arc =
@@ -223,13 +265,14 @@ function jacket(id) {
       width <= 0.001
         ? 0
         : 1 - smooth(width - 0.005, width + 0.005, Math.abs(b - centre));
-    c = mix3(c, cyan, band(arc - 0.062, w * 0.36));
-    c = mix3(c, white, band(arc, w));
+    mix3To(out, out, cyan, band(arc - 0.062, w * 0.36));
+    mix3To(out, out, white, band(arc, w));
     // Weld lines, with a fine highlight beside each one.
     const d = Math.abs(((u * 12 + 0.5) % 1) - 0.5) / 12;
-    c = mix3(c, seam, 0.55 * (1 - smooth(0.0012, 0.0026, d)));
-    return mix3(
-      c,
+    mix3To(out, out, seam, 0.55 * (1 - smooth(0.0012, 0.0026, d)));
+    return mix3To(
+      out,
+      out,
       white,
       0.22 * smooth(0.0026, 0.0034, d) * (1 - smooth(0.0036, 0.005, d)),
     );
@@ -241,7 +284,7 @@ function createTube() {
   const tube = new THREE.Group();
   const map = jacket(0);
   const skin = new THREE.Mesh(
-    closedSurface(64, 18, tubePoint),
+    closedSurface(isMobile ? 48 : 64, isMobile ? 14 : 18, tubePoint),
     rimMaterial(
       { map, roughness: 0.15, metalness: 0.14, envMapIntensity: 1.85 },
       0x58e0ff,
@@ -366,7 +409,8 @@ function createTube() {
       envMapIntensity: 1.4,
     }),
   );
-  trim.castShadow = trim.receiveShadow = true;
+  trim.castShadow = false;
+  trim.receiveShadow = true;
   tube.add(trim);
   return tube;
 }
@@ -385,15 +429,16 @@ function knitTextures(id = 0) {
   };
   const [lo, hi] = kits[id].yarn.map(hex);
   return {
-    map: bakeTexture(64, 64, (u, v) =>
-      mix3(lo, hi, smooth(0.05, 0.75, height(u, v))),
+    map: bakeTexture(64, 64, (u, v, out) =>
+      mix3To(out, lo, hi, smooth(0.05, 0.75, height(u, v))),
     ),
     bumpMap: bakeTexture(
       64,
       64,
-      (u, v) => {
+      (u, v, out) => {
         const h = height(u, v);
-        return [h, h, h];
+        out[0] = out[1] = out[2] = h;
+        return out;
       },
       false,
     ),
@@ -444,7 +489,8 @@ function createTail(material, length, width, phase) {
   geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
   geo.setIndex(idx);
   const mesh = new THREE.Mesh(geo, material);
-  mesh.castShadow = mesh.receiveShadow = true;
+  mesh.castShadow = false;
+  mesh.receiveShadow = true;
   mesh.frustumCulled = false;
 
   // Chunky yarn fringe follows the last segment.
@@ -531,16 +577,17 @@ function onHead(x, y) {
   );
 }
 
-function plumage(c, x, y, z) {
+const _plumage = [0, 0, 0];
+function plumageTo(out, c, x, y, z) {
   // faint downy streaks
   const n =
     0.5 +
     0.5 * Math.sin(x * 47 + Math.sin(y * 31) * 2) * Math.sin(z * 43 + y * 19);
-  return mix3(
-    c,
-    [c[0] * 1.14 + 0.012, c[1] * 1.14 + 0.014, c[2] * 1.14 + 0.02],
-    n,
-  );
+  const s = 1 + 0.14 * n;
+  out[0] = c[0] * s + 0.012 * n;
+  out[1] = c[1] * s + 0.014 * n;
+  out[2] = c[2] * s + 0.02 * n;
+  return out;
 }
 
 function createPenguin() {
@@ -555,13 +602,14 @@ function createPenguin() {
     );
 
   // Body
-  const bodyMap = bakeSphere(256, 128, (x, y, z) => {
-    const c = plumage(NAVY, x, y, z);
-    if (z > 0) return c;
+  const bodyMap = bakeSphere(isMobile ? 128 : 256, isMobile ? 64 : 128, (x, y, z, out) => {
+    plumageTo(out, NAVY, x, y, z);
+    if (z > 0) return out;
     const d = Math.hypot(x / 0.73, (y + 0.08) / 0.98);
-    return mix3(
+    return mix3To(
+      out,
       IVORY,
-      c,
+      out,
       smooth(0.955, 1.0, d + 0.008 * Math.sin(Math.atan2(y, x) * 46)),
     );
   });
@@ -605,9 +653,9 @@ function createPenguin() {
   skull.position.y = 0.315;
   head.add(skull);
 
-  const headMap = bakeSphere(512, 256, (x, y, z) => {
-    const c = plumage(NAVY, x, y, z);
-    if (z > 0.1) return c;
+  const headMap = bakeSphere(isMobile ? 256 : 512, isMobile ? 128 : 256, (x, y, z, out) => {
+    plumageTo(out, NAVY, x, y, z);
+    if (z > 0.1) return out;
     const ax = Math.abs(x);
     // Heart mask: a lobe around each eye, blended into round cheeks.
     const lobe = Math.hypot((ax - 0.35) / 0.43, (y - 0.15) / 0.5) - 1;
@@ -618,12 +666,13 @@ function createPenguin() {
       lerp(cheek, lobe, h) -
       k * h * (1 - h) +
       0.006 * Math.sin(Math.atan2(y, x) * 52);
-    const f = mix3(
+    mix3To(
+      _plumage,
       IVORY,
       BLUSH,
       0.72 * (1 - smooth(0.02, 0.2, Math.hypot(ax - 0.59, (y + 0.25) * 1.25))),
     );
-    return mix3(f, c, smooth(-0.02, 0.025, d));
+    return mix3To(out, _plumage, out, smooth(-0.02, 0.025, d));
   });
   const skullMesh = new THREE.Mesh(
     new THREE.SphereGeometry(1, 30, 22).scale(...HEAD),
@@ -659,12 +708,13 @@ function createPenguin() {
   const ink = [0.015, 0.018, 0.035],
     amberLo = hex(0x2a1410),
     amberHi = hex(0xb8652a);
-  const eyeMap = bakeSphere(128, 64, (x, y, z) => {
+  const eyeMap = bakeSphere(isMobile ? 64 : 128, isMobile ? 32 : 64, (x, y, z, out) => {
     if (z < 0) return ink;
     const iris =
       (1 - smooth(0.72, 0.82, Math.hypot(x, y))) *
       smooth(0.44, 0.52, Math.hypot(x, y - 0.06));
-    return mix3(ink, mix3(amberLo, amberHi, smooth(-0.15, 0.7, -y)), iris);
+    mix3To(_plumage, amberLo, amberHi, smooth(-0.15, 0.7, -y));
+    return mix3To(out, ink, _plumage, iris);
   });
   const eyeMat = new THREE.MeshStandardMaterial({
     map: eyeMap,
@@ -768,7 +818,8 @@ function createPenguin() {
   const feet = [-1, 1].map((s) => {
     const f = new THREE.Mesh(footGeo, footMat);
     f.position.set(s * 0.205, 0.535, -0.545);
-    f.castShadow = f.receiveShadow = true;
+    f.castShadow = false;
+    f.receiveShadow = true;
     root.add(f);
     return f;
   });
@@ -802,7 +853,8 @@ function createPenguin() {
     mirror.scale.x = s;
     mirror.position.set(s * 0.335, 0.79, 0);
     const f = new THREE.Mesh(flipGeo, flipMat);
-    f.castShadow = f.receiveShadow = true;
+    f.castShadow = false;
+    f.receiveShadow = true;
     mirror.add(f);
     root.add(mirror);
     return f;
@@ -844,7 +896,8 @@ function createPenguin() {
   root.add(scarf);
   const knitMesh = (g, rows, cols) => {
     const m = new THREE.Mesh(stitch(g, rows, cols), knit);
-    m.castShadow = m.receiveShadow = true;
+    m.castShadow = false;
+    m.receiveShadow = true;
     scarf.add(m);
     return m;
   };
