@@ -217,11 +217,11 @@ export function createFarm() {
   function update(d, t, dt = 0, x = 0, y = 0) {
     if (d < last - 25) reset();
     last = d; start ??= t; dt = clamp(dt, 0, 0.1); uT.value = t; uD.value = d;
-    for (let i = 0; i < plants.length; i++) { const p = plants[i]; p[0].visible = d >= p[1] - 115 && d < p[2] + 12; }
-    const sink = smooth(d, 55, 125); vista.visible = sink < 1; vista.position.y = -70 * sink;
+    for (let i = 0; i < plants.length; i++) { const p = plants[i]; p[0].visible = d >= p[1] - 125 && d < p[2] + 12; }
+    const sink = smooth(d, 70, 108); vista.visible = sink < 1; vista.position.y = -70 * sink;
     if (d < -165 || d > 226) return;
     staticBg.visible = true;
-    barnArch.visible = d > 0 && d < 130;
+    barnArch.visible = d > -20 && d < 130;
     soil.visible = d < 92;
     signMesh.visible = d < 42;
     crow.visible = d < 40;

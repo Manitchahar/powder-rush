@@ -133,7 +133,8 @@ function roadMaterial(id,clock){
 // Single continuous lane that weaves cleanly through obstacles and centers into the next world.
 function singleLane(d,n,seed,id){
  let a=[4,0];
- for(const b of [...course(id,n,seed),[160,0],[208,0]]){
+ const plan=course(id,n,seed),anchor=modeFor(id)||plan.some(k=>k[2]===2)?184:172;
+ for(const b of [...plan,[anchor,0],[208,0]]){
   if(d<b[0]){
    const k=Math.max(0,(d-a[0])/(b[0]-a[0]));
    return a[1]+(b[1]-a[1])*k*k*(3-2*k);
@@ -246,7 +247,7 @@ export function createJourney(scene,opts={}){
       targets.push(e);coins.push(e);
    }
    if(id===1)for(const d of [8,92,197])add("glass",d,0,4.98,new T.Mesh(glassGeo,glassMat));
-   const type=hazards[id],far=reach[type]>3,gap=(reach[type]??1.47)+(far?1.35:1.2);
+   const type=hazards[id],far=reach[type]>3,gap=(reach[type]??1.47)+(far?1.55:1.5);
    const plan=course(id,index,seed);
    function hazard(d,x,away){
      const e=add(type,d,x);
@@ -267,7 +268,7 @@ export function createJourney(scene,opts={}){
      const side=Math.sign(x),block=x-side*gap;
      if(kind===2&&!mode)shortcut(d-10,block);
      if(kind!==2||!far||mode)hazard(d,block,-side);
-     if(index>2&&!far&&Math.abs(x)<2)hazard(d,x+side*gap,side);
+     if(index>2&&!far&&Math.abs(x)<2)hazard(d,x+side*(gap+.45),side);
    }
    if(!mode&&!plan.some(k=>k[2]===2))shortcut(172,0);
    if(mode){
@@ -382,16 +383,16 @@ export function createJourney(scene,opts={}){
    }
    const d=s-here.base;
    // Fetch, prepare and asynchronously compile the single upcoming world early.
-   if(!here.prepped && !next && d>15)prefetch(here);
+   if(!here.prepped && !next && d>6)prefetch(here);
    // Build only this chapter's relic, just before it comes into view at d=24.
    if(!here.prepLeg && here.special && d>16){
      const active=here;
      here.prepLeg=true;
      whenLoaded(LEGENDS,()=>scheduleIdle(()=>{if(here===active&&here.special)primeLegends({...here.special,z:-RELIC_VIEW},"");}));
    }
-   // Two full worlds are only in the scene for the 56 m around a boundary.
+   // Keep the next world attached well ahead so the road never ends in empty sky.
    if(behind&&d>4){release(behind);behind=null;}
-   if(d>=156&&!next)addNext();
+   if(d>=96&&!next)addNext();
    if(s>=here.base+chapter){
      if(!next)addNext();
      if(here.nextId>=5)lastDetour=here.nextId;
@@ -422,8 +423,6 @@ export function createJourney(scene,opts={}){
      if(!set)continue;
      const d=s-set.base;
      set.group.position.z=d;
-     // The next world rises out of the ground, so it never pops into an open sky.
-     if(set===next)set.group.scale.y=Math.max(.01,smooth(d+chapter,156,168));
      set.place.update(d,t,dt,x,y);
      drawCoins(set,s,t,menu);
    }

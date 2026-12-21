@@ -208,8 +208,8 @@ export function createHouse() {
     for (const k in AT) EV[k] = d < AT[k] ? -1 : EV[k] < 0 ? (d > AT[k] + 28 ? 20 : 0) : EV[k] + dt;
     if (lastY > 0.45 && y < 0.05) jolt = 1;
     lastY = y; jolt *= exp(-dt * 5);
-    for (const r of rooms) r.mesh.visible = r.end > d - 16 && r.start < d + 115;
-    for (const [m, p] of movers) m.visible = p > d - 16 && p < d + 115;
+    for (const r of rooms) r.mesh.visible = r.end > d - 16 && r.start < d + 125;
+    for (const [m, p] of movers) m.visible = p > d - 16 && p < d + 125;
     chute.visible = pool.visible = d > 65;
     for (const b of batches) b.n = 0;
     const near = (p) => exp(-(((d - p) / 8) ** 2)), shake = jolt * sin(t * 48) * 0.1;

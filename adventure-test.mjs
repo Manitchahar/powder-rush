@@ -49,7 +49,7 @@ try{
        if(stage!==seen.at(-1))seen.push(stage);
        if(power!==-1&&power!==powers.at(-1))powers.push(power);
        const d=s%208;
-       const dx=(start===11&&d>128&&d<174?2.8:game.path(s+2.2))-x;
+       const dx=game.path(s+2.2)-x;
        key("KeyD",dx>.28);key("KeyA",dx<-.28);
        game.simulate(.05);
        if(i%120===0)game.frame(0);
