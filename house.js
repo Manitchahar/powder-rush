@@ -9,7 +9,8 @@ const spring = (a) => (a <= 0 ? 0 : 1 - exp(-4 * a) * cos(11 * a));
 const hash = (n) => { const v = sin(n * 127.1 + 11.7) * 43758.5; return v - Math.floor(v); };
 const M = new T.Matrix4(), P = new T.Vector3(), Q = new T.Quaternion(), E = new T.Euler(), S = new T.Vector3(), C = new T.Color();
 const at = (x, y, d, rx, ry, rz, sx, sy, sz) => M.compose(P.set(x, y, -d), Q.setFromEuler(E.set(rx, ry, rz)), S.set(sx, sy, sz));
-let out = [];
+const freeze = (o) => { o.updateMatrix(); o.matrixAutoUpdate = false; return o; };
+let out = [], roomAO = true;
 function put(g, c, x = 0, y = 0, d = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
   g = g.index ? g.toNonIndexed() : g;
   g.deleteAttribute("uv");
@@ -17,10 +18,49 @@ function put(g, c, x = 0, y = 0, d = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, 
   const n = g.attributes.normal, a = new Float32Array(n.count * 3), p = g.attributes.position;
   C.set(c);
   for (let i = 0; i < n.count; i++) {
-    const k = (0.82 + n.getY(i) * 0.14) * (0.82 + 0.18 * min(1, max(0, p.getY(i) / 3 + max(0, n.getY(i)))));
-    a[i * 3] = C.r * k; a[i * 3 + 1] = C.g * k; a[i * 3 + 2] = C.b * k;
+    const px = p.getX(i), py = p.getY(i), ny = n.getY(i);
+    const up = 0.8 + ny * 0.16;
+    if (roomAO) {
+      // Rich pre-baked Pixar contact AO: floor/wall corners and furniture bases (y < 1.0) get warm depth.
+      const hAO = 0.7 + 0.3 * min(1, max(0, py / 2.6 + max(0, ny) * 0.65));
+      const baseAO = py < 1.0 && ny < 0.72 ? 0.74 + 0.26 * ease(py) : 1.0;
+      const wallCorner = abs(px) > 10.2 && py < 1.1 ? 0.86 + 0.14 * ease(py / 1.1) : 1.0;
+      const k = up * hAO * baseAO * wallCorner;
+      const warm = py < 1.0 ? 0.055 * (1 - min(1, max(0, py))) : 0;
+      a[i * 3] = C.r * k * (1 + warm * 0.9);
+      a[i * 3 + 1] = C.g * k * (1 + warm * 0.2);
+      a[i * 3 + 2] = C.b * k * (1 - warm * 0.7);
+    } else {
+      const k = (0.82 + ny * 0.14) * (0.82 + 0.18 * min(1, max(0, py / 3 + max(0, ny))));
+      a[i * 3] = C.r * k; a[i * 3 + 1] = C.g * k; a[i * 3 + 2] = C.b * k;
+    }
   }
   g.setAttribute("color", new T.BufferAttribute(a, 3));
+  out.push(g);
+}
+// Baked soft floor contact shadow quad at y = 0.02 (0 extra draw calls).
+function floorShadow(cx, cd, w, l, floorHex, strength = 0.56) {
+  C.set(floorHex);
+  const hw = w * 0.5, hl = l * 0.5, y = 0.02;
+  const cK = 1 - strength, eK = 0.9;
+  const pos = [], norm = [], col = [];
+  const v = (x, d, k) => {
+    pos.push(x, y, -d); norm.push(0, 1, 0);
+    // Warm tint in shadow core for cozy interior bounce.
+    col.push(C.r * k * 1.03, C.g * k * 0.97, C.b * k * 0.88);
+  };
+  const ringPts = [
+    [cx - hw, cd - hl], [cx, cd - hl], [cx + hw, cd - hl], [cx + hw, cd],
+    [cx + hw, cd + hl], [cx, cd + hl], [cx - hw, cd + hl], [cx - hw, cd],
+  ];
+  for (let i = 0; i < 8; i++) {
+    const p0 = ringPts[i], p1 = ringPts[(i + 1) & 7];
+    v(cx, cd, cK); v(p0[0], p0[1], eK); v(p1[0], p1[1], eK);
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+  g.setAttribute("normal", new T.Float32BufferAttribute(norm, 3));
+  g.setAttribute("color", new T.Float32BufferAttribute(col, 3));
   out.push(g);
 }
 const box = (w, h, l, c, x, y, d, rx, ry, rz) => put(new T.BoxGeometry(w, h, l), c, x, y + h / 2, d, rx, ry, rz);
@@ -60,12 +100,12 @@ export function createHouse() {
   let here = -180;
   const flush = () => { const g = mergeGeometries(out); out.forEach((o) => o.dispose()); out = []; return g; };
   const lights = [], lit = (fn) => { const k = out; out = []; fn(); lights.push(...out); out = k; };
-  const room = (start, end) => { const mesh = new T.Mesh(flush(), paint); group.add(mesh); rooms.push({ mesh, start, end }); };
+  const room = (start, end) => { const mesh = freeze(new T.Mesh(flush(), paint)); group.add(mesh); rooms.push({ mesh, start, end }); };
   const mover = (x, y, d, fn, mat = paint) => {
-    fn(); const m = new T.Mesh(flush(), mat); m.position.set(x, y, -d); group.add(m); movers.push([m, d]); return m;
+    roomAO = false; fn(); roomAO = true; const m = new T.Mesh(flush(), mat); m.position.set(x, y, -d); group.add(m); movers.push([m, d]); return m;
   };
   const batch = (cap, fn, mat = paint) => {
-    fn(); const mesh = new T.InstancedMesh(flush(), mat, cap); mesh.frustumCulled = false; mesh.setColorAt(0, C.set(0)); group.add(mesh);
+    roomAO = false; fn(); roomAO = true; const mesh = new T.InstancedMesh(flush(), mat, cap); mesh.frustumCulled = false; mesh.setColorAt(0, C.set(0)); group.add(mesh);
     const b = { mesh, n: 0, put(x, y, d, c, sx, sy = sx, sz = sx, rx = 0, ry = 0, rz = 0) {
       if (b.n >= cap || d < here - 12 || d > here + 110) return;
       mesh.setMatrixAt(b.n, at(x, y, d, rx, ry, rz, sx, sy, sz)); mesh.setColorAt(b.n++, C.set(c));
@@ -125,6 +165,12 @@ export function createHouse() {
   for (const d of [42.8, 46.4]) box(3.2, 8, 0.25, 0x7bc5c6, 9.4, 0, d);
   box(3.2, 0.3, 3.8, 0x7bc5c6, 9.4, 8, 44.6);
   for (let k = 0; k < 4; k++) { box(2.6, 0.1, 3.3, 0xc8edf0, 9.4, 1.4 + k * 1.6, 44.6); for (let i = 0; i < 4; i++) ball(0.36, [0xef5548, 0xffb53d, 0x74b94c, 0xf7efd9][(i + k) % 4], 8.8, 1.85 + k * 1.6, 43.4 + i * 0.8); }
+  // Baked soft floor contact shadows (kitchen counters, stove, fridge).
+  floorShadow(-9.1, 29.5, 4.6, 39.2, 0xc49174, 0.52);
+  floorShadow(9.1, 16.5, 4.6, 13.0, 0xc49174, 0.52);
+  floorShadow(9.1, 35.5, 4.6, 13.0, 0xc49174, 0.52);
+  floorShadow(9.0, 26.0, 5.2, 7.6, 0xc49174, 0.58);
+  floorShadow(9.1, 44.6, 4.8, 5.2, 0xc49174, 0.6);
   door(50, 11.4, 12.6, 0xe8c07e); room(8, 56);
 
   // Living room.
@@ -140,7 +186,14 @@ export function createHouse() {
   for (let i = 0; i < 3; i++) cyl(0.25, 0.25, 3.6, 0x68402b, 9.4 + i * 0.4, -1.4, 79, PI / 2);
   for (let k = 0; k < 6; k++) box(2, 0.25, 9, 0x8c5434, -9.9, 0.1 + k * 1.8, 84); for (const d of [79.5, 88.5]) box(2, 9.4, 0.3, 0x7b472d, -9.9, 0, d);
   box(1.7, 7.8, 2, 0x7a432e, 9.9, 0, 54); cyl(0.8, 0.8, 0.15, 0xffefc6, 9, 6.4, 54, 0, 0, PI / 2);
-  art(-1, 55, 6, 0x8fd0e6); art(-1, 64, 6, 0xf6c98d); door(92, 11.4, 12.6, 0x8a80be); room(50, 98);
+  art(-1, 55, 6, 0x8fd0e6); art(-1, 64, 6, 0xf6c98d);
+  // Baked soft floor contact shadows (sofa, TV stand, fireplace, bookshelf, clock).
+  floorShadow(-8.9, 64.0, 5.2, 11.4, 0x9b5a2d, 0.56);
+  floorShadow(9.4, 63.0, 3.8, 8.6, 0x9b5a2d, 0.54);
+  floorShadow(9.4, 79.0, 4.4, 10.2, 0x9b5a2d, 0.56);
+  floorShadow(-9.7, 84.0, 3.4, 10.4, 0x9b5a2d, 0.54);
+  floorShadow(9.7, 54.0, 2.8, 3.2, 0x9b5a2d, 0.5);
+  door(92, 11.4, 12.6, 0x8a80be); room(50, 98);
 
   // Bedroom.
   shell(92, 139, 11, 12.6, 0x7e78b8, 0xb9a8d8, 0xb9713d, 0x9a5930, 1, [124, 98]);
@@ -151,7 +204,13 @@ export function createHouse() {
   for (let i = 0; i < 6; i++) box(1.3, 3, 0.35, [0xec6677, 0x4aa5ae, 0xf1b957][i % 3], 10, 5, 117.2 + i * 0.5);
   box(2.6, 2.2, 8, 0xf0c985, 9.7, 0, 130);
   for (let i = 0; i < 6; i++) box(1, 1, 1, [0xf05a56, 0x51b9b0, 0xffc552][i % 3], -7.6 - (i % 3) * 1.1, i < 3 ? 0 : 1, 131, 0, i * 0.13);
-  art(1, 109, 6, 0xb9a6e8); door(139, 14.4, 20, 0xd8f0eb); room(92, 145);
+  art(1, 109, 6, 0xb9a6e8);
+  // Baked soft floor contact shadows (bed, wardrobe, vanity, toy blocks).
+  floorShadow(-8.4, 106.0, 6.2, 12.8, 0xa86435, 0.58);
+  floorShadow(9.2, 118.5, 4.6, 5.4, 0xa86435, 0.56);
+  floorShadow(9.5, 130.0, 4.0, 9.4, 0xa86435, 0.54);
+  floorShadow(-8.7, 131.0, 4.2, 2.4, 0xa86435, 0.48);
+  door(139, 14.4, 20, 0xd8f0eb); room(92, 145);
 
   // Washroom and colossal toilet: the raised seat is the portal.
   shell(139, 180, 14, 20, 0xe2f3ed, 0x4eaaab, 0xe9f4f1, 0x79b9bd, 0, [158, 162]);
@@ -167,14 +226,19 @@ export function createHouse() {
   }
   plate(oval(10.2, 9), oval(8.7, 7.7), 0.9, 0xffffff, 178.4); plate(oval(11.1, 9.8), oval(8.7, 7.7), 0.5, 0xc9e6e5, 179.3);
   box(17, 4.4, 3, 0xfaf8f0, 0, 14.6, 177.6); box(17.8, 0.7, 3.6, 0xffffff, 0, 19, 177.6);
-  plate(shape([[-14.4, -3], [14.4, -3], [14.4, 20], [-14.4, 20]]), oval(8.5, 7.5), 0.3, 0xbfe3de, 180); room(139, 188);
+  plate(shape([[-14.4, -3], [14.4, -3], [14.4, 20], [-14.4, 20]]), oval(8.5, 7.5), 0.3, 0xbfe3de, 180);
+  // Baked soft floor contact shadows (vanity, bathtub, colossal toilet base strictly outside |x|>=6.0).
+  floorShadow(-11.4, 148.0, 6.0, 9.8, 0xa8cfd0, 0.52);
+  floorShadow(10.3, 152.0, 7.2, 12.2, 0xa8cfd0, 0.56);
+  for (const s of [-1, 1]) floorShadow(s * 9.0, 173.0, 5.2, 12.6, 0xa8cfd0, 0.58);
+  room(139, 188);
   plate(oval(8.55, 7.55), gate(), 0.5, 0x54758a, 197.25); for (const s of [-1, 1]) box(0.35, H, 1, 0xe0aa4c, s * 5.9, 0, 197);
   for (const d of [200, 204, 207.5]) for (let i = 0; i < 14; i++) { const a = (i / 14) * TAU, y = 5.5 + sin(a) * 7.6; if (y > 0) gem(0.95 + hash(i + d) * 0.3, i & 1 ? 0x574b68 : 0x383a55, cos(a) * 8.7, y, d); }
   lit(() => { for (let i = 0; i < 12; i++) put(new T.OctahedronGeometry(0.4), i & 1 ? 0x63efff : 0xb87cff, (i % 2 ? 1 : -1) * 7.4, 2 + (i % 3) * 2, 199 + i * 0.7, 0, i, 0, 0.7, 2, 0.7); });
   room(180, 220);
   const tg = new T.CylinderGeometry(1, 1, 28, 18, 4, true).rotateX(PI / 2).scale(8.5, 7.5, 1).translate(0, 5.5, -194);
-  const chute = new T.Mesh(tg, water(true)), pool = new T.Mesh(mergeGeometries([
-    new T.PlaneGeometry(27.6, 22).rotateX(-PI / 2).translate(0, 0.04, -169), new T.PlaneGeometry(11.7, 28).rotateX(-PI / 2).translate(0, 0.04, -194)]), water(false));
+  const chute = freeze(new T.Mesh(tg, water(true))), pool = freeze(new T.Mesh(mergeGeometries([
+    new T.PlaneGeometry(27.6, 22).rotateX(-PI / 2).translate(0, 0.04, -169), new T.PlaneGeometry(11.7, 28).rotateX(-PI / 2).translate(0, 0.04, -194)]), water(false)));
   group.add(chute, pool);
 
   // Animated props. Batched instances are rewritten every frame.
@@ -189,7 +253,7 @@ export function createHouse() {
   const bear = mover(9.8, 0.3, 118.5, () => { ball(1, 0xf6a5b8, 0, 1.1, 0); ball(0.75, 0xf6a5b8, -0.1, 2.5, 0); ball(0.3, 0xfff0ed, -0.75, 2.3, 0); for (const e of [-1, 1]) { ball(0.26, 0xf6a5b8, 0, 3.4, e * 0.35, 0.7, 3, 0.8); ball(0.09, 0x231d2a, -0.8, 2.7, e * 0.27); } });
   const duck = mover(10.2, 3.6, 152, () => { ball(1.35, 0xffcf25, 0, 0.8, 0, 1.2, 0.8, 1); ball(0.88, 0xffd735, -0.7, 2.2, 0); ball(0.45, 0xff862d, -1.55, 2.05, 0, 1.1, 0.35, 1); for (const e of [-1, 1]) ball(0.15, 0x22242d, -1.33, 2.5, e * 0.42); });
   const lever = mover(-6.4, 17.6, 175.8, () => { ball(0.45, 0xf2bc57, 0, 0, 0); box(3, 0.45, 0.4, 0xf2bc57, 1.3, -0.2, 0); });
-  const lamps = new T.Mesh(mergeGeometries(lights), glow); group.add(lamps);
+  const lamps = freeze(new T.Mesh(mergeGeometries(lights), glow)); group.add(lamps);
 
   const EV = {}, AT = { boil: 5, plates: 12, fridge: 24, cat: 44, corn: 50, books: 60, jack: 82, bed: 84, closet: 97, duck: 130, flush: 146, splash: 163 };
   for (const k in AT) EV[k] = -1;

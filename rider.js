@@ -2,6 +2,7 @@
 // Fully procedural geometry, textures and animation. Faces local -Z, ground contact at y = 0.
 import * as THREE from "three";
 import { kits, millinery } from "./gear.js";
+import { createMatcaps } from "./matcap.js";
 
 const isMobile =
   (typeof matchMedia === "function" &&
@@ -219,6 +220,47 @@ function rimMaterial(params, rim, strength, power = 3.0, key = "rider-rim") {
   return m;
 }
 
+// 1-tap MatCap material with crisp additive specular sheen and Fresnel rim (mobile path).
+function matcapGlossMaterial(
+  params,
+  { rim = 0, strength = 0, power = 2.6, specBias = 0.68, specGain = 1.6, key = "rider-mc" } = {},
+) {
+  const m = new THREE.MeshMatcapMaterial(params);
+  const uniform = rim ? { value: new THREE.Color(rim).multiplyScalar(strength) } : null;
+  if (uniform) {
+    m.userData.rimUniform = uniform;
+    m.userData.rimStrength = strength;
+  }
+  const p = power.toFixed(2);
+  const bias = specBias.toFixed(2);
+  const gain = specGain.toFixed(2);
+  m.onBeforeCompile = (s) => {
+    if (uniform) s.uniforms.uRim = uniform;
+    const rimDecl = uniform ? "uniform vec3 uRim;\n" : "";
+    const rimExpr = uniform
+      ? `float _ndv = 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+        outgoingLight += uRim * pow(_ndv, ${p});`
+      : "";
+    s.fragmentShader =
+      rimDecl +
+      s.fragmentShader.replace(
+        "#include <opaque_fragment>",
+        `vec3 _spec = max(matcapColor.rgb - vec3(${bias}), vec3(0.0)) * ${gain};
+        outgoingLight += _spec;
+        ${rimExpr}
+        #include <opaque_fragment>`,
+      );
+  };
+  m.customProgramCacheKey = () => key;
+  return m;
+}
+
+function freeze(obj) {
+  obj.updateMatrix();
+  obj.matrixAutoUpdate = false;
+  return obj;
+}
+
 /* ---------- tube ---------- */
 
 const RING = 0.555,
@@ -283,18 +325,31 @@ function jacket(id) {
 function createTube() {
   const tube = new THREE.Group();
   const map = jacket(0);
+  const matcaps = isMobile ? createMatcaps() : null;
   const skin = new THREE.Mesh(
     closedSurface(isMobile ? 48 : 64, isMobile ? 14 : 18, tubePoint),
-    rimMaterial(
-      { map, roughness: 0.15, metalness: 0.14, envMapIntensity: 1.85 },
-      0x58e0ff,
-      0.56,
-      2.6,
-      "rider-rim-vinyl",
-    ),
+    isMobile
+      ? matcapGlossMaterial(
+          { map, matcap: matcaps.vinyl },
+          {
+            rim: 0x58e0ff,
+            strength: 0.56,
+            power: 2.6,
+            specBias: 0.68,
+            specGain: 1.65,
+            key: "rider-mc-vinyl",
+          },
+        )
+      : rimMaterial(
+          { map, roughness: 0.15, metalness: 0.14, envMapIntensity: 1.85 },
+          0x58e0ff,
+          0.56,
+          2.6,
+          "rider-rim-vinyl",
+        ),
   );
   skin.castShadow = skin.receiveShadow = true;
-  tube.add(skin);
+  tube.add(freeze(skin));
 
   // Trim: piping, floor, grips, rear valve and tow loop.
   const parts = [];
@@ -402,16 +457,21 @@ function createTube() {
 
   const trim = new THREE.Mesh(
     mergeParts(parts),
-    new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.22,
-      metalness: 0.1,
-      envMapIntensity: 1.4,
-    }),
+    isMobile
+      ? new THREE.MeshMatcapMaterial({
+          vertexColors: true,
+          matcap: matcaps.vinyl,
+        })
+      : new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          roughness: 0.22,
+          metalness: 0.1,
+          envMapIntensity: 1.4,
+        }),
   );
   trim.castShadow = false;
   trim.receiveShadow = true;
-  tube.add(trim);
+  tube.add(freeze(trim));
   return tube;
 }
 
@@ -651,7 +711,7 @@ function createPenguin() {
   root.add(head);
   const skull = new THREE.Group();
   skull.position.y = 0.315;
-  head.add(skull);
+  head.add(freeze(skull));
 
   const headMap = bakeSphere(isMobile ? 256 : 512, isMobile ? 128 : 256, (x, y, z, out) => {
     plumageTo(out, NAVY, x, y, z);
@@ -679,7 +739,7 @@ function createPenguin() {
     downy({ map: headMap }),
   );
   skullMesh.castShadow = skullMesh.receiveShadow = true;
-  skull.add(skullMesh);
+  skull.add(freeze(skullMesh));
 
   // Downy crest
   const plume = deform(new THREE.SphereGeometry(1, 8, 7), (v) => {
@@ -702,7 +762,7 @@ function createPenguin() {
     downy({ vertexColors: true }),
   );
   crest.castShadow = false;
-  skull.add(crest);
+  skull.add(freeze(crest));
 
   // Eyes: glossy, with a warm iris glow and two unlit catchlights.
   const ink = [0.015, 0.018, 0.035],
@@ -716,12 +776,21 @@ function createPenguin() {
     mix3To(_plumage, amberLo, amberHi, smooth(-0.15, 0.7, -y));
     return mix3To(out, ink, _plumage, iris);
   });
-  const eyeMat = new THREE.MeshStandardMaterial({
-    map: eyeMap,
-    roughness: 0.05,
-    metalness: 0.08,
-    envMapIntensity: 2.25,
-  });
+  const eyeMat = isMobile
+    ? matcapGlossMaterial(
+        { map: eyeMap, matcap: createMatcaps().vinyl },
+        {
+          specBias: 0.62,
+          specGain: 1.5,
+          key: "rider-mc-eye",
+        },
+      )
+    : new THREE.MeshStandardMaterial({
+        map: eyeMap,
+        roughness: 0.05,
+        metalness: 0.08,
+        envMapIntensity: 2.25,
+      });
   const eyeGeo = new THREE.SphereGeometry(1, 16, 12).scale(0.098, 0.124, 0.05);
   const dot = new THREE.SphereGeometry(1, 8, 6);
   const glintGeo = mergeParts([
@@ -751,7 +820,10 @@ function createPenguin() {
     const eye = new THREE.Group();
     eye.position.copy(onHead(s * 0.345, 0.1)).multiplyScalar(0.975);
     eye.lookAt(eye.position.x * 1.7, eye.position.y * 1.6, eye.position.z * 3);
-    eye.add(new THREE.Mesh(eyeGeo, eyeMat), new THREE.Mesh(glintGeo, glintMat));
+    eye.add(
+      freeze(new THREE.Mesh(eyeGeo, eyeMat)),
+      freeze(new THREE.Mesh(glintGeo, glintMat)),
+    );
     skull.add(eye);
     eyes.push(eye);
     const brow = new THREE.Mesh(browGeo, browMat);
@@ -769,7 +841,7 @@ function createPenguin() {
   // Beak: plump upper bill over a hinged jaw with a tongue.
   const beak = new THREE.Group();
   beak.position.copy(onHead(0, -0.17)).multiplyScalar(0.95);
-  skull.add(beak);
+  skull.add(freeze(beak));
   const bill = (w, h, l, droop) =>
     deform(new THREE.SphereGeometry(1, 14, 10), (v) => {
       const f = smooth(-0.1, 1, -v.z);
@@ -798,7 +870,7 @@ function createPenguin() {
     ]),
     beakMat,
   );
-  beak.add(upper, jaw);
+  beak.add(freeze(upper), jaw);
 
   // Feet: seated, soles forward and toes up, resting on the tube.
   const ball = new THREE.SphereGeometry(1, 12, 8);
@@ -856,7 +928,7 @@ function createPenguin() {
     f.castShadow = false;
     f.receiveShadow = true;
     mirror.add(f);
-    root.add(mirror);
+    root.add(freeze(mirror));
     return f;
   });
 
@@ -901,8 +973,12 @@ function createPenguin() {
     scarf.add(m);
     return m;
   };
-  knitMesh(wrap(0.335, 0.098, 0.082, 0.018, 0.4), 40, 10).position.y = -0.036;
-  knitMesh(wrap(0.318, 0.088, 0.07, 0.022, 2.6), 40, 10).position.y = 0.052;
+  const wrapLo = knitMesh(wrap(0.335, 0.098, 0.082, 0.018, 0.4), 40, 10);
+  wrapLo.position.y = -0.036;
+  freeze(wrapLo);
+  const wrapHi = knitMesh(wrap(0.318, 0.088, 0.07, 0.022, 2.6), 40, 10);
+  wrapHi.position.y = 0.052;
+  freeze(wrapHi);
   const knotAt = new THREE.Vector3(0.27, 0, 0.325);
   const knot = knitMesh(
     closedSurface(14, 8, (u, v, o) => {
@@ -916,6 +992,7 @@ function createPenguin() {
   );
   knot.position.copy(knotAt);
   knot.rotation.y = 0.7;
+  freeze(knot);
   const tails = [
     createTail(knit, 0.72, 0.088, 0),
     createTail(knit, 0.56, 0.08, 1.9),
@@ -959,7 +1036,10 @@ export function createRider() {
     const entry = (wardrobe[id] ??= {
       map: jacket(id),
       yarn: knitTextures(id).map,
-      hat: millinery(id, part, mergeParts),
+      hat: (() => {
+        const h = millinery(id, part, mergeParts);
+        return h ? freeze(h) : h;
+      })(),
     });
     vinyl.map = entry.map;
     if (vinyl.userData.rimUniform) {

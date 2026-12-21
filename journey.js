@@ -183,6 +183,15 @@ export function createJourney(scene,opts={}){
    if(!m){m=roadMaterial(id,clock);mats.set(id,m);}
    return m;
  }
+ function warmWorld(id){
+   if(!warm || warmed.has(id) || !pool.has(id))return;
+   warmed.add(id);
+   warm(pool.get(id).group);
+   if(id!==4 && id!==22){
+     warmFloor.material=getRoadMat(id);
+     warm(warmFloor);
+   }
+ }
  function prepare(id,prewarm=false){
    if(!pool.has(id)){
      load(slotOf(id));
@@ -196,14 +205,7 @@ export function createJourney(scene,opts={}){
      }
    }
    if(id!==4 && id!==22)getRoadMat(id);
-   if(prewarm && warm && !warmed.has(id)){
-     warmed.add(id);
-     warm(pool.get(id).group);
-     if(id!==4 && id!==22){
-       warmFloor.material=getRoadMat(id);
-       warm(warmFloor);
-     }
-   }
+   if(prewarm)warmWorld(id);
  }
  function acquire(id){
    // A world that follows itself (see detain) needs a second copy. release() frees the first.
@@ -231,7 +233,11 @@ export function createJourney(scene,opts={}){
    const base=index*chapter;
    group.add(place.group);root.add(group);
    if(id!==4 && id!==22){
-     const floor=new T.Mesh(roadGeo,getRoadMat(id));floor.receiveShadow=true;group.add(floor);
+     const floor=new T.Mesh(roadGeo,getRoadMat(id));
+     floor.receiveShadow=true;
+     floor.matrixAutoUpdate=false;
+     floor.updateMatrix();
+     group.add(floor);
    }
    const mode=modeFor(id);
    const line=d=>singleLane(d,index,seed,id);
@@ -287,6 +293,13 @@ export function createJourney(scene,opts={}){
      if(d===104&&relic)continue;
      const height=mode?altitude(d,index):.89;
      coin(d,line(d),height);
+   }
+   // Freeze static chapter objects once their final transforms are set.
+   for(const e of targets){
+     if(e.type!=="coin" && e.rest===undefined && e.o.isObject3D){
+       e.o.matrixAutoUpdate=false;
+       e.o.updateMatrix();
+     }
    }
    const nextId=nextWorld(id,index-late);
    const special=relic?{id:index===0?(id===0?0:id===3?2:id===4?1:id%8):(seed+Math.floor(index/3)*5)%8,x:line(104),y:mode?altitude(104,index):1.33,s:base+104}:null;
@@ -348,13 +361,18 @@ export function createJourney(scene,opts={}){
    if(SEA.includes(id)||SKY_WORLDS.includes(id))wantSky("wet");
    if(LAVA.includes(id))wantSky("hot");
  }
- // Downloads the next world, then builds it and compiles its shaders in idle time.
+ // 3-stage time-sliced streaming: download async -> construct in 1st idle frame ->
+ // compile shaders in next idle frame -> attach pre-built world at d >= 96.
  function prefetch(set){
    const target=set.nextId,mode=modeFor(target);
    const waiting=()=>here===set&&!next&&set.nextId===target;
    set.prepped=true;
    sky(target);
-   whenLoaded(slotOf(target),()=>scheduleIdle(()=>{if(waiting())prepare(target,true);}),
+   whenLoaded(slotOf(target),()=>scheduleIdle(()=>{
+     if(!waiting())return;
+     prepare(target,false);
+     scheduleIdle(()=>{if(waiting())warmWorld(target);});
+   }),
      ()=>setTimeout(()=>{set.prepped=false;},1600));
    if(mode)whenLoaded(LEGENDS,()=>scheduleIdle(()=>{if(here===set)primeLegends(null,mode);}));
  }
@@ -370,6 +388,7 @@ export function createJourney(scene,opts={}){
  function addNext(){
    const owed=load(slotOf(here.nextId))?detain(here):-1;
    next=newSet(here.nextId,n+1);
+   next.group.scale.y=1;
    if(owed>=0)next.nextId=owed;
  }
  function advance(s,x,dt){

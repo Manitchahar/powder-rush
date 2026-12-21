@@ -22,6 +22,7 @@ const LENGTH = 208;
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 const lerp = (a, b, k) => a + (b - a) * k;
+const freeze = (o) => { o.updateMatrix(); o.matrixAutoUpdate = false; return o; };
 const smoothstep = (e0, e1, v) => {
   const k = clamp((v - e0) / (e1 - e0), 0, 1);
   return k * k * (3 - 2 * k);
@@ -123,14 +124,16 @@ function createKit() {
     // Assign vertex colors prior to transform (so local gradients match asset shape).
     const cols = new Float32Array(pos.count * 3);
     cA.setHex(colorHex);
+    const useBaseAO = bucket === "faceted" || bucket === "smooth";
     if (topColorHex !== null) {
       cB.setHex(topColorHex);
       for (let i = 0; i < pos.count; i++) {
         const k = clamp((pos.getY(i) - yMin) / ySpan, 0, 1);
+        const ao = useBaseAO ? 0.72 + 0.28 * smoothstep(0.0, 0.34, k) : 1.0;
         cOut.copy(cA).lerp(cB, k);
-        cols[i * 3] = cOut.r * emissiveBoost;
-        cols[i * 3 + 1] = cOut.g * emissiveBoost;
-        cols[i * 3 + 2] = cOut.b * emissiveBoost;
+        cols[i * 3] = cOut.r * emissiveBoost * ao;
+        cols[i * 3 + 1] = cOut.g * emissiveBoost * ao;
+        cols[i * 3 + 2] = cOut.b * emissiveBoost * ao;
       }
     } else {
       for (let i = 0; i < pos.count; i++) {
@@ -141,7 +144,12 @@ function createKit() {
     }
     g.setAttribute("color", new T.BufferAttribute(cols, 3));
     g.applyMatrix4(tmpMat);
-    g.computeVertexNormals();
+    if (!rawGeo.index && rawGeo.attributes.normal && bucket === "faceted") {
+      // Keep flat per-triangle normals for non-indexed faceted geometry.
+      g.computeVertexNormals();
+    } else {
+      g.computeVertexNormals();
+    }
     buckets[bucket].push(g);
     rawGeo.dispose();
   }
@@ -155,51 +163,45 @@ function createKit() {
   }
 
   function flush(group) {
+    // Merge faceted + smooth (pre-computed flat vs smooth normals preserved in vertex buffer) into 1 Lambert draw call.
+    const solidList = [...buckets.faceted, ...buckets.smooth];
     const specs = [
       [
-        "faceted",
-        new T.MeshLambertMaterial({
-          vertexColors: true,
-          flatShading: true,
-        }),
-        "abyss-faceted",
-      ],
-      [
-        "smooth",
+        solidList,
         new T.MeshLambertMaterial({
           vertexColors: true,
         }),
-        "abyss-smooth",
+        "abyss-solid",
+        true,
       ],
       [
-        "metal",
+        buckets.metal,
         new T.MeshStandardMaterial({
           vertexColors: true,
           roughness: 0.24,
           metalness: 0.86,
         }),
         "abyss-metal",
+        false,
       ],
       [
-        "emissive",
+        buckets.emissive,
         new T.MeshBasicMaterial({
           vertexColors: true,
           toneMapped: false,
         }),
         "abyss-emissive",
+        false,
       ],
     ];
-    for (const [key, mat, name] of specs) {
-      const list = buckets[key];
+    for (const [list, mat, name, recv] of specs) {
       if (!list.length) continue;
       const merged = mergeGeometries(list, false);
       for (const g of list) g.dispose();
-      const mesh = new T.Mesh(merged, mat);
+      const mesh = freeze(new T.Mesh(merged, mat));
       mesh.name = name;
       mesh.frustumCulled = false;
-      if (key === "faceted" || key === "smooth") {
-        mesh.receiveShadow = true;
-      }
+      if (recv) mesh.receiveShadow = true;
       group.add(mesh);
     }
   }
@@ -427,7 +429,7 @@ function buildTerrain(kit, group) {
       }
     `,
   });
-  const causticsMesh = new T.Mesh(cGeo, causticsMat);
+  const causticsMesh = freeze(new T.Mesh(cGeo, causticsMat));
   causticsMesh.name = "abyss-caustics";
   causticsMesh.frustumCulled = false;
   group.add(causticsMesh);
@@ -829,6 +831,7 @@ function buildKelp(group, rng) {
     mesh.setMatrixAt(i, dummy.matrix);
   }
   mesh.instanceMatrix.needsUpdate = true;
+  freeze(mesh);
   group.add(mesh);
   return mat;
 }
@@ -1066,7 +1069,7 @@ function buildShipwreck(kit, group, rng) {
       }
     `,
   });
-  const sailMesh = new T.Mesh(sailMerged, sailMat);
+  const sailMesh = freeze(new T.Mesh(sailMerged, sailMat));
   sailMesh.name = "abyss-sails";
   sailMesh.frustumCulled = false;
   group.add(sailMesh);
@@ -1085,12 +1088,19 @@ function buildShipwreck(kit, group, rng) {
   addTreasureChest(kit, -9.2, bankHeight(-9.2, -39.5) - 0.05, -39.5, 0.72, rng);
   addTreasureChest(kit, -9.6, bankHeight(-9.6, -61.5) - 0.05, -61.5, 1.05, rng);
 
-  // Animated Giant Tridacna Clams with glowing iridescent pearls!
+  // Animated Giant Tridacna Clams with glowing iridescent pearls (1 InstancedMesh for upper valves!).
   const clamSpecs = [
     [8.9, -49.5, -0.95, 1.15],
     [-8.6, -56.5, 0.85, 1.05],
     [10.2, -62.5, -1.15, 0.95],
   ];
+  const clamLidGeo = new T.SphereGeometry(0.95, 9, 6, 0, TAU, 0, PI * 0.5);
+  clamLidGeo.scale(1.15, 0.55, 0.9);
+  clamLidGeo.translate(0, 0.08, 0.8);
+  const clamLids = freeze(new T.InstancedMesh(clamLidGeo, new T.MeshLambertMaterial({ color: 0x62a9b8 }), clamSpecs.length));
+  clamLids.name = "abyss-clam-lids";
+  clamLids.frustumCulled = false;
+  group.add(clamLids);
   const clams = [];
   for (let i = 0; i < clamSpecs.length; i++) {
     const [cx, cz, ry, sc] = clamSpecs[i];
@@ -1099,23 +1109,10 @@ function buildShipwreck(kit, group, rng) {
     kit.add("smooth", shellBase, 0x3b768f, cx, cy + 0.52 * sc, cz, 0, ry, 0, 1.15, 0.55, 0.9, 0x99d2d8);
     // Glowing pearl nestled inside!
     kit.add("emissive", new T.SphereGeometry(0.28 * sc, 10, 8), 0xfff5e0, cx, cy + 0.48 * sc, cz, 0, 0, 0, 1, 1, 1, null, 1.45);
-    // Animated upper valve pivoting from back hinge.
-    const lidPivot = new T.Group();
-    lidPivot.position.set(cx - sin(ry) * 0.8 * sc, cy + 0.42 * sc, cz - cos(ry) * 0.8 * sc);
-    lidPivot.rotation.y = ry;
-    const lidGeo = new T.SphereGeometry(0.95 * sc, 9, 6, 0, TAU, 0, PI * 0.5);
-    lidGeo.scale(1.15, 0.55, 0.9);
-    lidGeo.translate(0, 0.08 * sc, 0.8 * sc);
-    const lidMesh = new T.Mesh(
-      lidGeo,
-      new T.MeshLambertMaterial({ color: 0x62a9b8 }),
-    );
-    lidPivot.add(lidMesh);
-    group.add(lidPivot);
-    clams.push({ pivot: lidPivot, phase: i * 1.9 });
+    clams.push({ x: cx - sin(ry) * 0.8 * sc, y: cy + 0.42 * sc, z: cz - cos(ry) * 0.8 * sc, ry, sc, phase: i * 1.9 });
   }
-
-  return { sailMat, clams };
+  const clamDummy = new T.Object3D();
+  return { sailMat, clams, clamLids, clamDummy };
 }
 
 // ---------------------------------------------------------------------------
@@ -1424,7 +1421,7 @@ function buildFish(group, rng) {
     `,
   });
 
-  const mesh = new T.InstancedMesh(fishGeo, fishMat, TOTAL_FISH);
+  const mesh = freeze(new T.InstancedMesh(fishGeo, fishMat, TOTAL_FISH));
   mesh.name = "abyss-fish";
   mesh.frustumCulled = false;
   group.add(mesh);
@@ -1648,8 +1645,8 @@ function buildJellyfish(group, rng) {
     `,
   });
 
-  const bells = new T.InstancedMesh(bellGeo, bellMat, COUNT);
-  const tents = new T.InstancedMesh(tentGeo, tentMat, COUNT);
+  const bells = freeze(new T.InstancedMesh(bellGeo, bellMat, COUNT));
+  const tents = freeze(new T.InstancedMesh(tentGeo, tentMat, COUNT));
   bells.name = "abyss-jelly-bells";
   tents.name = "abyss-jelly-tents";
   bells.frustumCulled = tents.frustumCulled = false;
@@ -1848,16 +1845,15 @@ function buildWhale(group) {
     `,
   });
 
-  const whaleMesh = new T.Mesh(whaleGeo, whaleMat);
+  const whaleMesh = freeze(new T.Mesh(whaleGeo, whaleMat));
   whaleRoot.add(whaleMesh);
 
-  // Soft glowing eyes on the whale head.
+  // Soft glowing eyes on the whale head (merged into 1 draw call).
   const eyeMat = new T.MeshBasicMaterial({ color: new T.Color(0.5, 1.5, 1.6), toneMapped: false });
-  for (const side of [-1, 1]) {
-    const eye = new T.Mesh(new T.SphereGeometry(0.22, 8, 6), eyeMat);
-    eye.position.set(side * 2.15, 0.42, 6.2);
-    whaleRoot.add(eye);
-  }
+  const wEyeParts = [-1, 1].map((side) => new T.SphereGeometry(0.22, 8, 6).translate(side * 2.15, 0.42, 6.2));
+  const wEyeGeo = mergeGeometries(wEyeParts, false);
+  for (const g of wEyeParts) g.dispose();
+  whaleRoot.add(freeze(new T.Mesh(wEyeGeo, eyeMat)));
   whaleRoot.frustumCulled = false;
   group.add(whaleRoot);
 
@@ -1949,28 +1945,25 @@ function buildKrakenArch(group) {
   mantle.position.set(0, 22.8, z);
   krakenRoot.add(mantle);
 
-  // Subtle dorsal head ridge fin flaps
-  for (const side of [-1, 1]) {
-    const fin = new T.Mesh(new T.SphereGeometry(2.4, 7, 5), mantleMat);
-    fin.scale.set(1.3, 0.42, 0.72);
-    fin.position.set(side * 4.2, 23.6, z - 0.8);
-    fin.rotation.z = side * 0.36;
-    krakenRoot.add(fin);
-  }
+  // Subtle dorsal head ridge fin flaps (merged into 1 draw call).
+  const finParts = [-1, 1].map((side) => {
+    const fg = new T.SphereGeometry(2.4, 7, 5);
+    fg.scale(1.3, 0.42, 0.72).rotateZ(side * 0.36).translate(side * 4.2, 23.6, z - 0.8);
+    return fg;
+  });
+  const finGeo = mergeGeometries(finParts, false);
+  for (const g of finParts) g.dispose();
+  krakenRoot.add(freeze(new T.Mesh(finGeo, mantleMat)));
 
-  // Fierce glowing golden-amber Kraken eyes facing down the approaching course!
+  // Fierce glowing golden-amber Kraken eyes facing down the approaching course (merged pairs!).
   const eyeGlow = new T.MeshBasicMaterial({ color: new T.Color(1.75, 1.25, 0.18), toneMapped: false });
   const pupilMat = new T.MeshBasicMaterial({ color: 0x160516 });
-  for (const side of [-1, 1]) {
-    const ex = side * 2.15,
-      ey = 19.8,
-      ez = z + 3.45;
-    const eye = new T.Mesh(new T.SphereGeometry(0.88, 8, 6), eyeGlow);
-    eye.position.set(ex, ey, ez);
-    const pupil = new T.Mesh(new T.BoxGeometry(0.28, 1.15, 0.35), pupilMat);
-    pupil.position.set(ex, ey, ez + 0.74);
-    krakenRoot.add(eye, pupil);
-  }
+  const kEyeParts = [-1, 1].map((side) => new T.SphereGeometry(0.88, 8, 6).translate(side * 2.15, 19.8, z + 3.45));
+  const kPupilParts = [-1, 1].map((side) => new T.BoxGeometry(0.28, 1.15, 0.35).translate(side * 2.15, 19.8, z + 4.19));
+  const kEyeGeo = mergeGeometries(kEyeParts, false);
+  const kPupilGeo = mergeGeometries(kPupilParts, false);
+  for (const g of [...kEyeParts, ...kPupilParts]) g.dispose();
+  krakenRoot.add(freeze(new T.Mesh(kEyeGeo, eyeGlow)), freeze(new T.Mesh(kPupilGeo, pupilMat)));
 
   // 8 Smooth Tapered Arching Tentacles with glowing suction cups (1 merged GPU-animated mesh!).
   const tentParts = [];
@@ -2119,10 +2112,11 @@ function buildKrakenArch(group) {
     `,
   });
 
-  const tentMesh = new T.Mesh(tentMerged, tentMat);
-  const suckerMesh = new T.Mesh(suckerMerged, suckerMat);
+  const tentMesh = freeze(new T.Mesh(tentMerged, tentMat));
+  const suckerMesh = freeze(new T.Mesh(suckerMerged, suckerMat));
   tentMesh.frustumCulled = suckerMesh.frustumCulled = false;
   krakenRoot.add(tentMesh, suckerMesh);
+  freeze(krakenRoot);
   group.add(krakenRoot);
 
   function update(t) {
@@ -2204,14 +2198,13 @@ function buildExitGeyser(kit, group) {
       }
     `,
   });
-  const jetMesh = new T.Mesh(jetMerged, jetMat);
+  const jetMesh = freeze(new T.Mesh(jetMerged, jetMat));
   jetMesh.name = "abyss-exit-jets";
   jetMesh.frustumCulled = false;
   group.add(jetMesh);
   const jetMats = [jetMat];
 
-  // Hero Exit Surface Beacon Rings hovering safely above y = 16.5 pulling the rider out!
-  const exitRings = [];
+  // Hero Exit Surface Beacon Rings hovering safely above y = 16.5 (1 InstancedMesh!).
   const ringMat = new T.MeshBasicMaterial({
     color: new T.Color(0.38, 1.35, 1.5),
     transparent: true,
@@ -2220,25 +2213,27 @@ function buildExitGeyser(kit, group) {
     blending: T.AdditiveBlending,
     toneMapped: false,
   });
-  for (let i = 0; i < 3; i++) {
-    const r = new T.Mesh(new T.TorusGeometry(6.8 - i * 1.1, 0.2, 4, 18), ringMat);
-    r.position.set(0, 17.5 + i * 3.8, -203);
-    r.rotation.x = PI * 0.5;
-    group.add(r);
-    exitRings.push(r);
-  }
+  const exitRingMesh = freeze(new T.InstancedMesh(new T.TorusGeometry(6.8, 0.2, 4, 18), ringMat, 3));
+  exitRingMesh.name = "abyss-exit-rings";
+  exitRingMesh.frustumCulled = false;
+  group.add(exitRingMesh);
+  const ringDummy = new T.Object3D();
 
   function update(t) {
     for (const m of jetMats) m.uniforms.uTime.value = t;
-    for (let i = 0; i < exitRings.length; i++) {
+    for (let i = 0; i < 3; i++) {
       const cycle = ((t * 0.55 + i / 3) % 1 + 1) % 1;
-      exitRings[i].position.y = 16.5 + cycle * 14.0;
-      const sc = 0.85 + cycle * 0.55;
-      exitRings[i].scale.setScalar(sc);
+      const sc = (1 - i * 0.16) * (0.85 + cycle * 0.55);
+      ringDummy.position.set(0, 16.5 + cycle * 14.0, -203);
+      ringDummy.rotation.set(PI * 0.5, 0, 0);
+      ringDummy.scale.setScalar(sc);
+      ringDummy.updateMatrix();
+      exitRingMesh.setMatrixAt(i, ringDummy.matrix);
     }
+    exitRingMesh.instanceMatrix.needsUpdate = true;
   }
 
-  return { update, vents, jetMesh, exitRings };
+  return { update, vents, jetMesh, exitRingMesh };
 }
 
 // ---------------------------------------------------------------------------
@@ -2282,7 +2277,7 @@ function buildLightAndCanopy(group, rng) {
       }
     `,
   });
-  const surfMesh = new T.Mesh(surfGeo, surfMat);
+  const surfMesh = freeze(new T.Mesh(surfGeo, surfMat));
   surfMesh.name = "abyss-surface";
   surfMesh.frustumCulled = false;
   group.add(surfMesh);
@@ -2354,7 +2349,7 @@ function buildLightAndCanopy(group, rng) {
       }
     `,
   });
-  const raysMesh = new T.Mesh(raysGeo, raysMat);
+  const raysMesh = freeze(new T.Mesh(raysGeo, raysMat));
   raysMesh.name = "abyss-godrays";
   raysMesh.frustumCulled = false;
   group.add(raysMesh);
@@ -2376,7 +2371,7 @@ function buildAtmosphereParticles(group, rng, vents) {
     depthWrite: false,
     blending: T.AdditiveBlending,
   });
-  const bubbles = new T.InstancedMesh(bubGeo, bubMat, BUB_COUNT);
+  const bubbles = freeze(new T.InstancedMesh(bubGeo, bubMat, BUB_COUNT));
   bubbles.name = "abyss-bubbles";
   bubbles.frustumCulled = false;
   group.add(bubbles);
@@ -2408,7 +2403,7 @@ function buildAtmosphereParticles(group, rng, vents) {
     blending: T.AdditiveBlending,
     toneMapped: false,
   });
-  const sparks = new T.InstancedMesh(sparkGeo, sparkMat, SPARK_COUNT);
+  const sparks = freeze(new T.InstancedMesh(sparkGeo, sparkMat, SPARK_COUNT));
   sparks.name = "abyss-treasure-sparks";
   sparks.frustumCulled = false;
   group.add(sparks);
@@ -2471,7 +2466,7 @@ function buildAtmosphereParticles(group, rng, vents) {
       }
     `,
   });
-  const motes = new T.Points(moteGeo, moteMat);
+  const motes = freeze(new T.Points(moteGeo, moteMat));
   motes.name = "abyss-plankton";
   motes.frustumCulled = false;
   group.add(motes);
@@ -2524,7 +2519,7 @@ export function createAbyss() {
   const causticsMat = buildTerrain(kit, group);
   buildRocksAndArches(kit, rng);
   buildCoralReefs(kit, rng);
-  const { sailMat, clams } = buildShipwreck(kit, group, rng);
+  const { sailMat, clams, clamLids, clamDummy } = buildShipwreck(kit, group, rng);
   const { shrineOrbGroup, ringA, ringB } = buildTemple(kit, group, rng);
   const geyser = buildExitGeyser(kit, group);
 
@@ -2557,8 +2552,13 @@ export function createAbyss() {
     // Giant clams breathing open & shut
     for (let i = 0; i < clams.length; i++) {
       const cl = clams[i];
-      cl.pivot.rotation.x = -(0.52 + 0.34 * sin(safeT * 0.8 + cl.phase));
+      clamDummy.position.set(cl.x, cl.y, cl.z);
+      clamDummy.rotation.set(-(0.52 + 0.34 * sin(safeT * 0.8 + cl.phase)), cl.ry, 0, "YXZ");
+      clamDummy.scale.setScalar(cl.sc);
+      clamDummy.updateMatrix();
+      clamLids.setMatrixAt(i, clamDummy.matrix);
     }
+    clamLids.instanceMatrix.needsUpdate = true;
 
     // Temple levitating orb & spinning astrolabe rings
     shrineOrbGroup.position.y =
@@ -2571,7 +2571,7 @@ export function createAbyss() {
     // Living creatures & atmosphere
     kraken.krakenRoot.visible = safeD > 55;
     geyser.jetMesh.visible = safeD > 65;
-    for (let i = 0; i < geyser.exitRings.length; i++) geyser.exitRings[i].visible = safeD > 65;
+    geyser.exitRingMesh.visible = safeD > 65;
     fish.update(safeD, safeT, safeDt, safeX, safeY);
     jellies.update(safeT);
     whale.update(safeD, safeT);

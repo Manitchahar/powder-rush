@@ -1,7 +1,47 @@
 ﻿import * as T from "three";
 import { road, grade, slope, zone, bank, tilt } from "./terrain.js";
 
+function makeRadialDataTex(stops) {
+  const S = 64;
+  const data = new Uint8Array(S * S * 4);
+  for (let y = 0, k = 0; y < S; y++) {
+    const dy = (y + 0.5) / S - 0.5;
+    for (let x = 0; x < S; x++) {
+      const dx = (x + 0.5) / S - 0.5;
+      const t = Math.min(1, Math.hypot(dx, dy) * 2);
+      let a = 0;
+      for (let i = 0; i < stops.length - 1; i++) {
+        const [p0, v0] = stops[i],
+          [p1, v1] = stops[i + 1];
+        if (t >= p0 && t <= p1) {
+          const f = (t - p0) / (p1 - p0 || 1);
+          a = v0 + (v1 - v0) * f;
+          break;
+        }
+      }
+      data[k++] = 255;
+      data[k++] = 255;
+      data[k++] = 255;
+      data[k++] = Math.round(a * 255);
+    }
+  }
+  const tex = new T.DataTexture(data, S, S, T.RGBAFormat);
+  tex.generateMipmaps = false;
+  tex.minFilter = tex.magFilter = T.LinearFilter;
+  tex.wrapS = tex.wrapT = T.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 function makeGlowSprite() {
+  if (typeof document === "undefined" || !document.createElement) {
+    return makeRadialDataTex([
+      [0, 1],
+      [0.22, 0.92],
+      [0.52, 0.34],
+      [1, 0],
+    ]);
+  }
   const c = document.createElement("canvas");
   c.width = c.height = 64;
   const ctx = c.getContext("2d"),
@@ -14,25 +54,41 @@ function makeGlowSprite() {
   ctx.fillRect(0, 0, 64, 64);
   const tex = new T.CanvasTexture(c);
   tex.generateMipmaps = false;
-  tex.minFilter = T.LinearFilter;
+  tex.minFilter = tex.magFilter = T.LinearFilter;
+  tex.wrapS = tex.wrapT = T.ClampToEdgeWrapping;
   return tex;
 }
 
 function makeShadowSprite() {
+  if (typeof document === "undefined" || !document.createElement) {
+    return makeRadialDataTex([
+      [0, 0.98],
+      [0.28, 0.84],
+      [0.64, 0.34],
+      [1, 0],
+    ]);
+  }
   const c = document.createElement("canvas");
   c.width = c.height = 64;
   const ctx = c.getContext("2d"),
     g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
-  g.addColorStop(0, "rgba(255,255,255,0.96)");
-  g.addColorStop(0.38, "rgba(255,255,255,0.68)");
-  g.addColorStop(0.72, "rgba(255,255,255,0.22)");
+  g.addColorStop(0, "rgba(255,255,255,0.98)");
+  g.addColorStop(0.28, "rgba(255,255,255,0.84)");
+  g.addColorStop(0.64, "rgba(255,255,255,0.34)");
   g.addColorStop(1, "rgba(255,255,255,0)");
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 64, 64);
   const tex = new T.CanvasTexture(c);
   tex.generateMipmaps = false;
-  tex.minFilter = T.LinearFilter;
+  tex.minFilter = tex.magFilter = T.LinearFilter;
+  tex.wrapS = tex.wrapT = T.ClampToEdgeWrapping;
   return tex;
+}
+
+function freeze(obj) {
+  obj.updateMatrix();
+  obj.matrixAutoUpdate = false;
+  return obj;
 }
 
 const tints = {
@@ -95,7 +151,7 @@ export function effects(scene) {
     depthWrite: false,
   });
   const snow = new T.Points(geo, snowMat);
-  scene.add(snow);
+  scene.add(freeze(snow));
 
   // Pre-allocated particle pool (zero per-frame JS allocations).
   const count = isCoarse ? 220 : 320;
@@ -122,7 +178,7 @@ export function effects(scene) {
   );
   inst.frustumCulled = false;
   inst.count = 0;
-  scene.add(inst);
+  scene.add(freeze(inst));
 
   let cursor = 0;
   let colorDirty = false;
@@ -232,7 +288,7 @@ export function effects(scene) {
   const marks = new T.Mesh(strip, mat);
   let broken = true;
   marks.frustumCulled = false;
-  scene.add(marks);
+  scene.add(freeze(marks));
   let last = -1;
 
   // Pre-allocated pool for smashed ice/glass shards.
@@ -256,7 +312,7 @@ export function effects(scene) {
   );
   shards.frustumCulled = false;
   shards.count = 0;
-  scene.add(shards);
+  scene.add(freeze(shards));
   const dummy = new T.Object3D();
   let age = 2;
 
@@ -334,7 +390,7 @@ export function effects(scene) {
   });
   shieldShellMat.customProgramCacheKey = () => "fx-shield-v3";
   shieldBubble.add(
-    new T.Mesh(new T.SphereGeometry(1.28, 18, 12), shieldShellMat),
+    freeze(new T.Mesh(new T.SphereGeometry(1.28, 18, 12), shieldShellMat)),
   );
   const shieldRingMat = new T.MeshBasicMaterial({
     color: 0x8efaff,
@@ -384,7 +440,7 @@ export function effects(scene) {
     magArcCMat,
   );
   magArcC.rotation.x = Math.PI * 0.42;
-  magnetGroup.add(magArcA, magArcB, magArcC);
+  magnetGroup.add(freeze(magArcA), freeze(magArcB), magArcC);
   magnetGroup.visible = false;
   scene.add(magnetGroup);
 
@@ -426,7 +482,7 @@ export function effects(scene) {
     }),
   );
   wingSpanBar.position.set(0, 0.16, 0.22);
-  gliderGroup.add(wingTrailL, wingTrailR, wingSpanBar);
+  gliderGroup.add(wingTrailL, wingTrailR, freeze(wingSpanBar));
   gliderGroup.visible = false;
   scene.add(gliderGroup);
 

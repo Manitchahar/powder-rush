@@ -1,6 +1,7 @@
 ﻿import * as T from "three";
 import { waterTime } from "./terrain.js";
 import { landmark } from "./landmarks.js";
+import { createMatcaps } from "./matcap.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 const pi = Math.PI,
   white = 0xf8fbff,
@@ -36,10 +37,65 @@ function luminous(power, haze = 1) {
 }
 const lit = luminous(0.72),
   colossal = luminous(0.4, 0.3);
+const matcaps = createMatcaps();
+const coinMat = new T.MeshMatcapMaterial({
+  matcap: matcaps.gold,
+  vertexColors: true,
+  color: 0xffffff,
+});
+const crystalMat = new T.MeshMatcapMaterial({
+  matcap: matcaps.crystal,
+  vertexColors: true,
+  color: 0xffffff,
+});
+const shadowMat = new T.MeshBasicMaterial({
+  vertexColors: true,
+  transparent: true,
+  depthWrite: false,
+  polygonOffset: true,
+  polygonOffsetFactor: -1,
+  polygonOffsetUnits: -1,
+});
+function makeSoftShadow(specs) {
+  const segs = 12,
+    pos = [],
+    norm = [],
+    col = [],
+    sr = 0.015,
+    sg = 0.025,
+    sb = 0.055;
+  for (const [rx, rz, cx, cz, y, a0] of specs) {
+    for (let i = 0; i < segs; i++) {
+      const t0 = (i / segs) * pi * 2,
+        t1 = ((i + 1) / segs) * pi * 2;
+      pos.push(
+        cx,
+        y,
+        cz,
+        cx + Math.cos(t1) * rx,
+        y,
+        cz + Math.sin(t1) * rz,
+        cx + Math.cos(t0) * rx,
+        y,
+        cz + Math.sin(t0) * rz,
+      );
+      norm.push(0, 1, 0, 0, 1, 0, 0, 1, 0);
+      col.push(sr, sg, sb, a0, sr, sg, sb, 0, sr, sg, sb, 0);
+    }
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+  g.setAttribute("normal", new T.Float32BufferAttribute(norm, 3));
+  g.setAttribute("color", new T.Float32BufferAttribute(col, 4));
+  const m = new T.Mesh(g, shadowMat);
+  m.castShadow = m.receiveShadow = false;
+  return m;
+}
 const cache = new Map();
 export function prop(type) {
   if (cache.has(type)) return cache.get(type).clone();
   const pieces = [];
+  const shadows = [];
   function add(geo, c, x, y, z, rx = 0, ry = 0, rz = 0) {
     geo = geo.index ? geo.toNonIndexed() : geo;
     geo.rotateX(rx).rotateZ(rz).rotateY(ry).translate(x, y, z);
@@ -67,6 +123,9 @@ export function prop(type) {
     );
   const band = (c, a, b, h, x, y, z, n = 6) =>
     add(new T.CylinderGeometry(a, b, h, n), c, x, y, z);
+  // Soft feathered RGBA vertex-alpha ground contact shadow (blends over any floor).
+  const footprint = (rx, rz, cx = 0, cz = 0, y = 0.025, alpha = 0.42) =>
+    shadows.push([rx, rz, cx, cz, y, alpha]);
   if (type === "palm") {
     for (let j = 0; j < 7; j++)
       band(
@@ -116,6 +175,7 @@ export function prop(type) {
         4.42,
         0.34 * Math.sin(i * 2.1),
       );
+    footprint(1.45, 1.45, 0.35, 0);
   } else if (type === "mesa" || type === "spire") {
     const sea = type === "spire";
     for (let j = 0; j < 3; j++) {
@@ -204,6 +264,7 @@ export function prop(type) {
         1.92,
         0.33 * Math.sin((i * pi) / 2),
       );
+    footprint(0.95, 0.68);
   } else if (type === "island") {
     gem(0xffda84, 2.75, 1, 4, 0, 0.02, 0);
     gem(0x6bc445, 1.96, 1, 2.85, 0, 0.25, 0);
@@ -215,6 +276,7 @@ export function prop(type) {
     band(dark, 0.1, 0.1, 0.65, 0, 2.44, 0, 5);
     gem(gold, 0.27, 0.23, 0.27, 0, 2.82, 0);
     add(new T.TorusGeometry(0.91, 0.13, 4, 8), dark, 0, 0.16, 0, pi / 2);
+    footprint(1.18, 1.18);
   } else if (type === "whale") {
     // Model the body as a tapered sweep from tail to rounded snout.
     const radius = [0.35, 0.62, 0.92, 1.48, 1.88, 2.01, 1.82, 1.28, 0.49, 0.05];
@@ -410,6 +472,7 @@ export function prop(type) {
           5,
         );
     }
+    if (type === "lavarock") footprint(1.28, 1.28, 0, -0.12);
   } else if (/^cap\d$/.test(type) || type === "stump" || type === "bouncer") {
     const pad = type === "bouncer",
       fat = type === "stump",
@@ -483,6 +546,7 @@ export function prop(type) {
         r * Math.cos(b) * Math.cos(a),
       );
     }
+    if (pad) footprint(1.88, 1.88);
   } else if (type === "puff") {
     for (let j = 0; j < 4; j++) {
       const a = j * 1.57,
@@ -509,6 +573,7 @@ export function prop(type) {
     }
     band(0x5b349c, 0.32, 0.52, 1.8, 0, 0.9, 0, 6);
     gem(0xff3f86, 0.68, 0.72, 0.68, 0, 2.12, 0);
+    footprint(1.22, 1.22);
   } else if (type === "arch5" || type === "arch6") {
     const lava = type === "arch5";
     for (let j = 0; j <= 10; j++) {
@@ -563,6 +628,7 @@ export function prop(type) {
         0,
       );
     }
+    footprint(1.55, 1.55);
   } else if (type === "ramp") {
     box(dark, 3, 0.26, 4.3, 0, 0.48, 0, 0.322);
     box(gold, 2.95, 0.12, 4.3, 0, 0.65, 0, 0.322);
@@ -576,6 +642,7 @@ export function prop(type) {
         add(g, white, 0.57 * k, 0.75 - z * 0.333, z);
       }
     }
+    footprint(1.68, 2.18);
   } else if (type === "coin") {
     // Crisp 8-sided beveled gold coin with raised double-sided star (~92 tris)
     band(0xf5820b, 0.42, 0.42, 0.14, 0, 0, 0, 8);
@@ -618,6 +685,7 @@ export function prop(type) {
     box(white, 2.74, 0.1, 0.29, 0, 1.18, 0);
     for (let i = -1; i <= 1; i++)
       box(white, 0.39, 0.72, 0.03, 0.78 * i, 0.82, 0.13, 0, 0, -0.5);
+    footprint(1.68, 0.62, 0, 0, 0.025, 0.4);
   } else if (type === "tractor") {
     box(dark, 2.64, 0.54, 1.3, 0, 0.61, 0);
     box(red, 2.96, 0.65, 1.25, 0, 1.13, 0);
@@ -649,6 +717,7 @@ export function prop(type) {
         box(0xfff76b, 0.1, 0.23, 0.26, 1.51, 1.32, j * 0.42);
       }
     }
+    footprint(1.92, 1.28, -0.08, 0);
   } else if (type === "chimney") {
     box(dark, 2.18, 0.24, 1.83, 0, 0.09, 0);
     box(0xaa4736, 1.94, 2.7, 1.56, 0, 1.36, 0);
@@ -656,6 +725,7 @@ export function prop(type) {
       box(0xe19a76, 1.96, 0.055, 1.58, 0, 0.62 * j + 0.42, 0);
     box(dark, 2.31, 0.23, 1.95, 0, 2.78, 0);
     box(white, 2.4, 0.16, 2, 0, 2.96, 0);
+    footprint(1.38, 1.18);
   } else if (type === "fence") {
     for (let x of [-1.5, 1.5]) {
       box(wood, 0.2, 1.74, 0.21, x, 0.45, 0);
@@ -769,8 +839,7 @@ export function prop(type) {
   mesh.castShadow = castTypes.has(type);
   mesh.receiveShadow = !type.startsWith("colossus") && type !== "peak" && type !== "cloud" && type !== "coin" && type !== "flag" && type !== "fence";
   if (type === "coin") {
-    mesh.material = shiny.clone();
-    mesh.material.emissive.set(0x924300);
+    mesh.material = coinMat;
   }
   if (type === "whale") {
     const wet = shiny.clone();
@@ -796,9 +865,11 @@ export function prop(type) {
     mesh.castShadow = false;
   }
   if (type === "kitchen") mesh.castShadow = false;
-  if (["gate", "icegate", "crystal"].includes(type)) {
+  if (type === "gate") {
     mesh.material = shiny.clone();
-    mesh.material.emissive.set(type === "gate" ? 0x803208 : 0x103e9e);
+    mesh.material.emissive.set(0x803208);
+  } else if (type === "icegate" || type === "crystal") {
+    mesh.material = crystalMat;
   }
   if (/^(basalt|lavarock|boulder|cap|stump|bouncer|puff|arch)/.test(type))
     mesh.material = lit;
@@ -807,6 +878,7 @@ export function prop(type) {
     mesh.castShadow = mesh.receiveShadow = false;
   }
   if (type === "peak") mesh.castShadow = mesh.receiveShadow = false;
+  if (shadows.length) mesh.add(makeSoftShadow(shadows));
   cache.set(type, mesh);
   return mesh.clone();
 }

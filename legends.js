@@ -7,6 +7,11 @@ const TAU = Math.PI * 2,
   { clamp, lerp } = T.MathUtils,
   sin = Math.sin,
   cos = Math.cos;
+const freeze = (o) => {
+  o.updateMatrix();
+  o.matrixAutoUpdate = false;
+  return o;
+};
 const RAINBOW = [0xff2f4e, 0xff8a1c, 0xffd91f, 0x2fd65a, 0x18c3ff, 0x3d5bff, 0xb03dff];
 const AURA = [0xff4a26, 0xffb300, 0x00a9c9, 0x7a4dff, 0x9a35ff, 0x5a18d8, 0xe03fb4, 0xff4fa3];
 const rnd = (n) => {
@@ -250,14 +255,16 @@ function ribbons(n, seg, paint) {
   const g = buffer(new Float32Array(count * 3), null, col, idx, 4),
     P = g.attributes.position;
   P.setUsage(T.DynamicDrawUsage);
-  const mesh = new T.Mesh(
-    g,
-    new T.MeshBasicMaterial({
-      vertexColors: true,
-      transparent: true,
-      depthWrite: false,
-      side: T.DoubleSide,
-    }),
+  const mesh = freeze(
+    new T.Mesh(
+      g,
+      new T.MeshBasicMaterial({
+        vertexColors: true,
+        transparent: true,
+        depthWrite: false,
+        side: T.DoubleSide,
+      }),
+    ),
   );
   mesh.frustumCulled = false;
   return {
@@ -333,10 +340,10 @@ function membraneWing(c1, c2, boneA, boneB, skin, solid) {
       flip.scale.x = side;
       a.position.set(...offset);
       b.position.x = WRIST;
-      a.add(new T.Mesh(inner, skin), new T.Mesh(armBones, solid), b);
-      b.add(new T.Mesh(outer, skin), new T.Mesh(fingerBones, solid));
+      a.add(freeze(new T.Mesh(inner, skin)), freeze(new T.Mesh(armBones, solid)), b);
+      b.add(freeze(new T.Mesh(outer, skin)), freeze(new T.Mesh(fingerBones, solid)));
       flip.add(a);
-      group.add(flip);
+      group.add(freeze(flip));
       joints.push([a, b]);
     }
     return {
@@ -387,8 +394,8 @@ function featherWings(c1, c2, tints, mat) {
   const mirror = new T.Group();
   mirror.scale.x = -1;
   first.position.x = second.position.x = 0.3;
-  mirror.add(second);
-  group.add(first, mirror);
+  mirror.add(freeze(second));
+  group.add(freeze(first), freeze(mirror));
   first.frustumCulled = second.frustumCulled = false;
   return {
     group,
@@ -601,16 +608,18 @@ function createDragon(mats, wings) {
   g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
   const P = g.attributes.position.setUsage(T.DynamicDrawUsage),
     Q = g.attributes.normal.setUsage(T.DynamicDrawUsage),
-    body = new T.Mesh(g, mats.scales);
+    body = freeze(new T.Mesh(g, mats.scales));
   body.frustumCulled = false;
 
   const slots = rest
       .map((p, i) => i)
       .filter((i) => i > 1 && i < N - 2 && i % 2 === 0 && Math.abs(rest[i].z) > 1.05),
-    thorns = new T.InstancedMesh(
-      bake([part(cone, 0xffa21f, [0, 0.5, 0], [0.24, 1, 0.42], [0.35, 0, 0], 0xfff0a8)]),
-      mats.solid,
-      slots.length,
+    thorns = freeze(
+      new T.InstancedMesh(
+        bake([part(cone, 0xffa21f, [0, 0.5, 0], [0.24, 1, 0.42], [0.35, 0, 0], 0xfff0a8)]),
+        mats.solid,
+        slots.length,
+      ),
     );
   thorns.frustumCulled = false;
 
@@ -673,7 +682,7 @@ function createDragon(mats, wings) {
     0xd31758,
     0xffb12a,
   );
-  head.add(new T.Mesh(bake(h), mats.solid), new T.Mesh(frill, mats.skin));
+  head.add(freeze(new T.Mesh(bake(h), mats.solid)), freeze(new T.Mesh(frill, mats.skin)));
 
   // Gold-trimmed saddle and tucked legs
   const kit = [
@@ -707,10 +716,10 @@ function createDragon(mats, wings) {
     upright = new T.Mesh(fan, mats.skin);
   upright.rotation.z = Math.PI / 2;
   upright.scale.x = 0.6;
-  tail.add(new T.Mesh(fan, mats.skin), upright);
+  tail.add(freeze(new T.Mesh(fan, mats.skin)), freeze(upright));
 
   const wing = wings([0.36, -0.2, -0.35]);
-  group.add(body, thorns, head, new T.Mesh(bake(kit), mats.solid), tail, wing.group);
+  group.add(body, thorns, head, freeze(new T.Mesh(bake(kit), mats.solid)), tail, wing.group);
 
   const px = new Float32Array(N + 1),
     py = new Float32Array(N + 1);
@@ -827,7 +836,7 @@ export function createLegends(scene) {
   }
   const mesh = (g, m) => new T.Mesh(g, m),
     swarm = (parts, m, n) => {
-      const o = new T.InstancedMesh(bake(parts), m, n);
+      const o = freeze(new T.InstancedMesh(bake(parts), m, n));
       o.instanceMatrix.setUsage(T.DynamicDrawUsage);
       o.frustumCulled = false;
       return o;
@@ -965,9 +974,10 @@ export function createLegends(scene) {
       orbit = mesh(clockGeo(1.5), mats.gem),
       shards = swarm([part(gemGeo, 0x6b3dff, NONE, [0.1, 0.26, 0.1], NONE, 0x5cf2ff)], mats.gem, 8),
       pulse = [0, 1, 2].map(() => mesh(ring(1, 0.022, 72), ringMat(0x6a45ff, 0.6)));
-    face.add(mesh(clockGeo(1.95), mats.gem), hour, minute);
+    face.add(freeze(mesh(clockGeo(1.95), mats.gem)), hour, minute);
     face.rotation.x = -Math.PI / 2;
     face.position.y = 0.06;
+    freeze(face);
     orbit.position.y = 0.85;
     for (const p of pulse) {
       p.rotation.x = Math.PI / 2;
@@ -1006,7 +1016,7 @@ export function createLegends(scene) {
       SEG = 9,
       top = mesh(getCrown(), mats.gold),
       arcs = ribbons(BOLTS, SEG, (i) => [i % 3 ? 0x7b20ff : 0x0a8cff, 0xffffd8, 0.95]),
-      orbs = new T.InstancedMesh(ball, new T.MeshBasicMaterial({ color: 0xffe95a }), 4),
+      orbs = freeze(new T.InstancedMesh(ball, new T.MeshBasicMaterial({ color: 0xffe95a }), 4)),
       band = mesh(ring(1.25, 0.03, 72), ringMat(0x8a2bff, 0.75)),
       band2 = mesh(ring(1.42, 0.016, 72), ringMat(0xffc400, 0.8));
     orbs.frustumCulled = false;
@@ -1090,10 +1100,11 @@ export function createLegends(scene) {
     core.scale.setScalar(0.33);
     accretion.scale.setScalar(0.92);
     halo.rotation.x = -0.32;
-    hole.add(core, halo, accretion);
+    hole.add(freeze(core), freeze(halo), accretion);
     base.scale.setScalar(2.1);
     base.rotation.x = -Math.PI / 2;
     base.position.y = 0.05;
+    freeze(base);
     return makeForm(
       (t) => {
         hole.position.y = 2.5 + 0.06 * sin(t * 1.6);
@@ -1281,7 +1292,7 @@ export function createLegends(scene) {
         const b = 0.012 * sin(t * 3);
         dome.scale.set(1 + b, 1.36 - b, 1 + b);
       },
-      mesh(bake(hull), mats.gold),
+      freeze(mesh(bake(hull), mats.gold)),
       ...props,
       dome,
     );
@@ -1306,9 +1317,11 @@ export function createLegends(scene) {
       dustGeo = new T.BufferGeometry();
     dustPos = dynamic(3);
     dustCol = dynamic(4);
-    dust = new T.Points(
-      dustGeo,
-      new T.PointsMaterial({ map: getSparkMap(), size: 0.3, vertexColors: true, transparent: true, depthWrite: false }),
+    dust = freeze(
+      new T.Points(
+        dustGeo,
+        new T.PointsMaterial({ map: getSparkMap(), size: 0.3, vertexColors: true, transparent: true, depthWrite: false }),
+      ),
     );
     dustSeeds = Array.from({ length: COUNT }, (_, i) => [rnd(i + 1), rnd(i + 101), rnd(i + 201), rnd(i + 301)]);
     dustTones = [
@@ -1426,6 +1439,7 @@ export function createLegends(scene) {
     w.group.rotation.x = 1.15;
     w.group.scale.setScalar(0.36);
     w.group.position.set(0, 0.15, 0.08);
+    freeze(w.group);
     return makeIcon(
       (g, t) => {
         w.flap(t * 7, 0.8, 0.25);
@@ -1472,7 +1486,7 @@ export function createLegends(scene) {
     return makeIcon((g, t) => {
       sway(g, t);
       g.rotation.z = -0.28 + 0.1 * sin(t * 2.1);
-    }, mesh(bake(parts), mats.gold));
+    }, freeze(mesh(bake(parts), mats.gold)));
   },
   () => {
     // 2 Trident with water coils
@@ -1489,7 +1503,7 @@ export function createLegends(scene) {
           }
         coil.done();
       },
-      mesh(getTrident(), mats.gem),
+      freeze(mesh(getTrident(), mats.gem)),
       coil.mesh,
     );
   },
@@ -1512,6 +1526,7 @@ export function createLegends(scene) {
       h1 = mesh(handGeo(0.5, 0.032), mats.gold),
       h2 = mesh(handGeo(0.74, 0.024), mats.gold);
     face.position.z = h1.position.z = h2.position.z = -0.12;
+    freeze(face);
     return makeIcon(
       (g, t) => {
         sway(g, t);
@@ -1548,6 +1563,7 @@ export function createLegends(scene) {
       halo2 = mesh(ring(0.62, 0.014, 56), ringMat(0x8a35ff, 0.9)),
       d = mesh(getDiscGeo(), getDisc());
     core.scale.setScalar(0.46);
+    freeze(core); freeze(halo);
     d.scale.setScalar(1.25);
     return makeIcon(
       (g, t) => {
@@ -1580,7 +1596,7 @@ export function createLegends(scene) {
         top.rotation.y = t * 0.8;
       },
       top,
-      stem,
+      freeze(stem),
     );
   },
   () => {

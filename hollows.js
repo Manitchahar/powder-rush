@@ -32,6 +32,7 @@ const SET_LEN = 208;
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 const lerp = (a, b, k) => a + (b - a) * k;
+const freeze = (o) => { o.updateMatrix(); o.matrixAutoUpdate = false; return o; };
 const smoothstep = (e0, e1, v) => {
   const k = clamp((v - e0) / (e1 - e0), 0, 1);
   return k * k * (3 - 2 * k);
@@ -835,15 +836,24 @@ function buildValveWheels() {
     { x: 7.58, y: 2.9, z: -25.4, side: 1, spd: -2.9 },
   ];
 
-  const wheels = [];
-  for (const s of specs) {
-    const m = new T.Mesh(geo, mat);
-    m.position.set(s.x, s.y, s.z);
-    if (s.side > 0) m.rotation.y = PI;
-    m.userData.spd = s.spd;
-    wheels.push(m);
+  const mesh = new T.InstancedMesh(geo, mat, specs.length);
+  mesh.name = "hollows-valves";
+  mesh.frustumCulled = false;
+  freeze(mesh);
+  const dummy = new T.Object3D();
+  function update(t, rush) {
+    for (let i = 0; i < specs.length; i++) {
+      const s = specs[i];
+      dummy.position.set(s.x, s.y, s.z);
+      dummy.rotation.set(t * s.spd * (0.45 + rush * 0.85), s.side > 0 ? PI : 0, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
   }
-  return wheels;
+  update(0, 0);
+  return { mesh, update };
 }
 
 // ---------------------------------------------------------------------------
@@ -931,8 +941,8 @@ function buildCavernShell() {
       // Aqua sea-light creeping in near waterfall & underwater exit
       const aquaMix = smoothstep(0.68, 0.98, v);
       tmpC.lerp(cAqua, aquaMix * 0.75);
-      // Crevice darkening
-      const shade = 0.76 + 0.48 * n;
+      // Deeper crevice darkening for dramatic crystal contrast.
+      const shade = 0.62 + 0.56 * n;
       colors.push(tmpC.r * shade, tmpC.g * shade, tmpC.b * shade);
     }
   };
@@ -1529,14 +1539,7 @@ function buildMinecartSystem() {
     k.rock(0x161b2f, 2.8, 3.0, 1.2, 0, rng() * 9, 0.6, pt.x, pt.y + 1.8, pt.z - (pt.z > -60 ? -0.9 : 0.9));
   }
 
-  const trackMesh = new T.Mesh(
-    k.build(),
-    new T.MeshLambertMaterial({
-      vertexColors: true,
-      flatShading: true,
-    }),
-  );
-  trackMesh.name = "hollows-trestle-tracks";
+  const trackGeo = k.build();
 
   // Build reusable stylized minecart body + ore + spinning wheel pair geometries.
   const ck = makeKit();
@@ -1589,7 +1592,6 @@ function buildMinecartSystem() {
 
   const group = new T.Group();
   group.name = "hollows-minecarts";
-  group.add(trackMesh);
 
   for (const ts of trainSpecs) {
     for (let c = 0; c < ts.cars; c++) {
@@ -1603,9 +1605,9 @@ function buildMinecartSystem() {
     }
   }
 
-  const cartBodies = new T.InstancedMesh(cartBodyGeo, cartBodyMat, carts.length);
-  const cartOres = new T.InstancedMesh(oreGeo, oreMat, carts.length);
-  const cartWheels = new T.InstancedMesh(wheelGeo, cartBodyMat, carts.length * 2);
+  const cartBodies = freeze(new T.InstancedMesh(cartBodyGeo, cartBodyMat, carts.length));
+  const cartOres = freeze(new T.InstancedMesh(oreGeo, oreMat, carts.length));
+  const cartWheels = freeze(new T.InstancedMesh(wheelGeo, cartBodyMat, carts.length * 2));
   cartBodies.frustumCulled = cartOres.frustumCulled = cartWheels.frustumCulled = false;
   group.add(cartBodies, cartOres, cartWheels);
 
@@ -1661,7 +1663,7 @@ function buildMinecartSystem() {
     cartWheels.instanceMatrix.needsUpdate = true;
   }
 
-  return { group, update };
+  return { group, trackGeo, update };
 }
 
 // ---------------------------------------------------------------------------
@@ -1679,8 +1681,9 @@ function buildAbyssBridge() {
   const RUNE_GLOW = 0x2ef2e8;
 
   const stoneShade = (x, y, z, nx, ny) => {
-    const wear = 0.8 + 0.24 * fbm2(x * 0.35 + z * 0.2, y * 0.3);
-    return wear * (0.72 + 0.28 * max(0, ny) + 0.1 * clamp((y + 20) / 22, 0, 1));
+    const wear = 0.78 + 0.26 * fbm2(x * 0.35 + z * 0.2, y * 0.3);
+    const baseAO = y < 0.8 ? lerp(0.7, 1, clamp((y + 6) / 6.8, 0, 1)) : 1;
+    return wear * baseAO * (0.68 + 0.32 * max(0, ny) + 0.1 * clamp((y + 20) / 22, 0, 1));
   };
 
   // Continuous thick carved stone viaduct deck slab strictly UNDER Y = -0.08!
@@ -1768,15 +1771,8 @@ function buildAbyssBridge() {
     }
   }
 
-  const mesh = new T.Mesh(
-    k.build(),
-    new T.MeshLambertMaterial({
-      vertexColors: true,
-      flatShading: true,
-    }),
-  );
-  mesh.name = "hollows-abyss-bridge";
-  return mesh;
+  const bridgeGeo = k.build();
+  return bridgeGeo;
 }
 
 // ---------------------------------------------------------------------------
@@ -1910,11 +1906,15 @@ function buildAbyssLakeAndMist() {
   });
   const lake = new T.Mesh(lakeGeo, lakeMat);
   lake.position.set(0, -37.5, -118);
+  freeze(lake);
   group.add(lake);
 
-  // Three translucent drifting abyss mist bands giving massive sense of vertical drop
-  const mistGeo = new T.PlaneGeometry(78, 174, 1, 1);
-  mistGeo.rotateX(-PI / 2);
+  // Three translucent drifting abyss mist bands merged into 1 draw call.
+  const mistParts = [-26.0, -16.5, -8.5].map((my) =>
+    new T.PlaneGeometry(78, 174, 1, 1).rotateX(-PI / 2).translate(0, my, -118),
+  );
+  const mistGeo = mergeGeometries(mistParts, false);
+  for (const p of mistParts) p.dispose();
   const mistUniforms = { uTime: { value: 0 } };
   const mistMat = new T.ShaderMaterial({
     uniforms: mistUniforms,
@@ -1948,11 +1948,8 @@ function buildAbyssLakeAndMist() {
     `,
   });
 
-  for (const my of [-26.0, -16.5, -8.5]) {
-    const m = new T.Mesh(mistGeo, mistMat);
-    m.position.set(0, my, -118);
-    group.add(m);
-  }
+  const mistMesh = freeze(new T.Mesh(mistGeo, mistMat));
+  group.add(mistMesh);
 
   return { group, lakeUniforms, mistUniforms };
 }
@@ -1970,8 +1967,10 @@ function buildAncientRuins() {
   const CYAN_RUNE = 0x2df5ea;
   const PURPLE_RUNE = 0xb462ff;
 
-  const shade = (x, y, z, nx, ny) =>
-    0.76 + 0.26 * max(0, ny) + 0.14 * fbm2(x * 0.25 + z * 0.18, y * 0.25);
+  const shade = (x, y, z, nx, ny) => {
+    const baseAO = y < 1.2 ? lerp(0.68, 1, clamp((y + 2.5) / 3.7, 0, 1)) : 1;
+    return baseAO * (0.72 + 0.3 * max(0, ny) + 0.16 * fbm2(x * 0.25 + z * 0.18, y * 0.25));
+  };
 
   // Flanking ancient carved temple colonnades (strictly |x| >= 9.6)
   for (let z = -108; z >= -170; z -= 12) {
@@ -2021,14 +2020,7 @@ function buildAncientRuins() {
     k.box(SLATE, 7.0, 1.8, 2.2, side * 16.5, 28.5, -134, 0, 0, 0, shade);
   }
 
-  const staticMesh = new T.Mesh(
-    k.build(),
-    new T.MeshLambertMaterial({
-      vertexColors: true,
-      flatShading: true,
-    }),
-  );
-  staticMesh.name = "hollows-ruins-static";
+  const staticGeo = k.build();
 
   // --- Animated Giant Counter-Rotating Astrolabe Rune Rings (z = -124, -152) ---
   // Centered at (0, 3.0, z) with inner radius >= 13.0m so top >= 16m, sides >= 12m, bottom passes cleanly under bridge!
@@ -2084,34 +2076,34 @@ function buildAncientRuins() {
     flatShading: true,
   });
 
-  const monoliths = [];
+  const monolithSpecs = [];
   for (let i = 0; i < gateZs.length; i++) {
     for (const side of [-1, 1]) {
-      const m = new T.Mesh(monolithGeo, monolithMat);
-      m.position.set(side * 10.6, 5.2, gateZs[i]);
-      m.userData = {
+      monolithSpecs.push({
+        x: side * 10.6,
+        z: gateZs[i],
         baseY: 6.2,
         amp: 4.8,
         speed: 0.75 + i * 0.14,
         phase: i * 1.4 + (side > 0 ? PI : 0),
-      };
-      monoliths.push(m);
+      });
     }
   }
+  const monolithMesh = freeze(new T.InstancedMesh(monolithGeo, monolithMat, monolithSpecs.length));
+  monolithMesh.name = "hollows-monoliths";
+  monolithMesh.frustumCulled = false;
 
-  // --- Giant Flanking Censer Pendulums (x = ±14.2, safe outside lane) ---
+  // --- Giant Flanking Censer Pendulums (1 InstancedMesh, safe outside lane) ---
   const pk = makeKit();
   pk.cyl(BRONZE, 0.14, 0.14, 15.0, 6, 0, -7.5, 0);
   pk.add(new T.OctahedronGeometry(2.1, 0), SLATE, 0, -15.6, 0, 0, 0, 0, 1, 1.35, 1, shade);
   pk.torus(BRONZE, 2.2, 0.22, 6, 12, TAU, 0, -15.6, 0, PI / 2, 0, 0);
   pk.add(new T.OctahedronGeometry(0.95, 0), CYAN_RUNE, 0, -15.6, 0, 0, 0, 0, 1, 1.5, 1, () => 1.35);
   const pendGeo = pk.build();
-  const pendulums = [-1, 1].map((side) => {
-    const m = new T.Mesh(pendGeo, monolithMat);
-    m.position.set(side * 14.8, 28.0, -134);
-    m.userData.phase = side > 0 ? PI : 0;
-    return m;
-  });
+  const pendSpecs = [-1, 1].map((side) => ({ x: side * 14.8, y: 28.0, z: -134, phase: side > 0 ? PI : 0 }));
+  const pendMesh = freeze(new T.InstancedMesh(pendGeo, monolithMat, pendSpecs.length));
+  pendMesh.name = "hollows-pendulums";
+  pendMesh.frustumCulled = false;
 
   // --- Orbiting Floating Carved Ruin Blocks (InstancedMesh) ---
   const fk = makeKit();
@@ -2134,7 +2126,7 @@ function buildAncientRuins() {
       spin: (rng() - 0.5) * 0.35,
     });
   }
-  const floatMesh = new T.InstancedMesh(floatGeo, monolithMat, floatSpecs.length);
+  const floatMesh = freeze(new T.InstancedMesh(floatGeo, monolithMat, floatSpecs.length));
   floatMesh.name = "hollows-floating-ruins";
 
   // --- Flickering Brazier Flame Shards ---
@@ -2144,14 +2136,14 @@ function buildAncientRuins() {
     transparent: true,
     opacity: 0.92,
   });
-  const flames = new T.InstancedMesh(flameGeo, flameMat, brazierPts.length);
+  const flames = freeze(new T.InstancedMesh(flameGeo, flameMat, brazierPts.length));
   flames.name = "hollows-brazier-flames";
 
   const group = new T.Group();
   group.name = "hollows-ancient-ruins";
-  group.add(staticMesh, ringGroup1, ringGroup2, floatMesh, flames);
-  for (const m of monoliths) group.add(m);
-  for (const p of pendulums) group.add(p);
+  freeze(ringGroup1); freeze(ringGroup2);
+  group.add(ringGroup1, ringGroup2, monolithMesh, pendMesh, floatMesh, flames);
+  freeze(group);
 
   const dummy = new T.Object3D();
 
@@ -2163,17 +2155,26 @@ function buildAncientRuins() {
     r2Inner.rotation.z = t * 0.34 - d * 0.005;
 
     // Oscillating counterweighted monolith gates
-    for (let i = 0; i < monoliths.length; i++) {
-      const m = monoliths[i];
-      const u = m.userData;
-      m.position.y = u.baseY + sin(t * u.speed + u.phase) * u.amp;
+    for (let i = 0; i < monolithSpecs.length; i++) {
+      const m = monolithSpecs[i];
+      dummy.position.set(m.x, m.baseY + sin(t * m.speed + m.phase) * m.amp, m.z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      monolithMesh.setMatrixAt(i, dummy.matrix);
     }
+    monolithMesh.instanceMatrix.needsUpdate = true;
 
     // Flanking slow heavy censer pendulums swinging parallel to Z (never near lane)
-    for (let i = 0; i < pendulums.length; i++) {
-      const p = pendulums[i];
-      p.rotation.x = sin(t * 0.95 + p.userData.phase) * 0.36;
+    for (let i = 0; i < pendSpecs.length; i++) {
+      const p = pendSpecs[i];
+      dummy.position.set(p.x, p.y, p.z);
+      dummy.rotation.set(sin(t * 0.95 + p.phase) * 0.36, 0, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      pendMesh.setMatrixAt(i, dummy.matrix);
     }
+    pendMesh.instanceMatrix.needsUpdate = true;
 
     // Orbiting / bobbing floating ruin blocks
     for (let i = 0; i < floatSpecs.length; i++) {
@@ -2207,7 +2208,7 @@ function buildAncientRuins() {
     flames.instanceMatrix.needsUpdate = true;
   }
 
-  return { group, update };
+  return { group, staticGeo, update };
 }
 
 // ---------------------------------------------------------------------------
@@ -2246,15 +2247,7 @@ function buildWaterfallExit() {
     }
   }
 
-  const archMesh = new T.Mesh(
-    k.build(),
-    new T.MeshLambertMaterial({
-      vertexColors: true,
-      flatShading: true,
-    }),
-  );
-  archMesh.name = "hollows-sluice-arch";
-  group.add(archMesh);
+  const archGeo = k.build();
 
   // --- Twin Roaring Side Waterfall Cascades plunging beside the bridge ---
   const sideFallParts = [];
@@ -2297,7 +2290,7 @@ function buildWaterfallExit() {
       }
     `,
   });
-  group.add(new T.Mesh(sideFallGeo, sideFallMat));
+  group.add(freeze(new T.Mesh(sideFallGeo, sideFallMat)));
 
   // --- Hero Waterfall Curtain across Exit Arch (z = -193.0) ---
   // Parts fluidly around rider X as d approaches 182..198 so bursting through feels magical!
@@ -2368,6 +2361,7 @@ function buildWaterfallExit() {
 
   const curtainMesh = new T.Mesh(curtainGeo, curtainMat);
   curtainMesh.position.set(0, 7.6, -193.0);
+  freeze(curtainMesh);
   group.add(curtainMesh);
 
   // --- Underwater Exit Shimmering Caustic Tunnel Shell (open center, z = -196..-208) ---
@@ -2433,9 +2427,9 @@ function buildWaterfallExit() {
       }
     `,
   });
-  group.add(new T.Mesh(underGeo, underMat));
+  group.add(freeze(new T.Mesh(underGeo, underMat)));
 
-  // Soft additive caustic light portal rings inside underwater exit (completely open center!)
+  // Soft additive caustic light portal rings inside underwater exit (1 InstancedMesh!)
   const ringGeo = new T.RingGeometry(6.8, 8.8, 18);
   const ringMat = new T.MeshBasicMaterial({
     color: 0x45fff0,
@@ -2445,14 +2439,10 @@ function buildWaterfallExit() {
     depthWrite: false,
     side: T.DoubleSide,
   });
-  const portalRings = [];
-  for (let i = 0; i < 3; i++) {
-    const r = new T.Mesh(ringGeo, ringMat);
-    r.position.set(0, 6.2, -197.5 - i * 3.8);
-    r.userData.phase = i * 1.1;
-    group.add(r);
-    portalRings.push(r);
-  }
+  const portalRings = freeze(new T.InstancedMesh(ringGeo, ringMat, 3));
+  portalRings.frustumCulled = false;
+  group.add(portalRings);
+  const ringDummy = new T.Object3D();
 
   // --- Gently Swaying Underwater Kelp Fronds flanking exit (|x| >= 6.8) ---
   const kelpParts = [];
@@ -2494,7 +2484,7 @@ function buildWaterfallExit() {
       }
     `,
   });
-  group.add(new T.Mesh(kelpGeo, kelpMat));
+  group.add(freeze(new T.Mesh(kelpGeo, kelpMat)));
 
   function update(d, t, x) {
     fallUniforms.uTime.value = t;
@@ -2506,14 +2496,17 @@ function buildWaterfallExit() {
     underUniforms.uTime.value = t;
     kelpUniforms.uTime.value = t;
 
-    for (let i = 0; i < portalRings.length; i++) {
-      const r = portalRings[i];
-      const pulse = 1.0 + 0.04 * sin(t * 2.2 + r.userData.phase);
-      r.scale.set(pulse, pulse * 1.08, 1);
+    for (let i = 0; i < 3; i++) {
+      const pulse = 1.0 + 0.04 * sin(t * 2.2 + i * 1.1);
+      ringDummy.position.set(0, 6.2, -197.5 - i * 3.8);
+      ringDummy.scale.set(pulse, pulse * 1.08, 1);
+      ringDummy.updateMatrix();
+      portalRings.setMatrixAt(i, ringDummy.matrix);
     }
+    portalRings.instanceMatrix.needsUpdate = true;
   }
 
-  return { group, update };
+  return { group, archGeo, update };
 }
 
 // ---------------------------------------------------------------------------
@@ -2566,7 +2559,7 @@ function buildAtmosphereParticles() {
       }
     `,
   });
-  const spray = new T.InstancedMesh(sprayGeo, sprayMat, sprayCount);
+  const spray = freeze(new T.InstancedMesh(sprayGeo, sprayMat, sprayCount));
   spray.frustumCulled = false;
   group.add(spray);
 
@@ -2628,7 +2621,7 @@ function buildAtmosphereParticles() {
       }
     `,
   });
-  const spores = new T.InstancedMesh(sporeGeo, sporeMat, sporeCount);
+  const spores = freeze(new T.InstancedMesh(sporeGeo, sporeMat, sporeCount));
   spores.frustumCulled = false;
   group.add(spores);
 
@@ -2692,7 +2685,7 @@ function buildAtmosphereParticles() {
       }
     `,
   });
-  const bubbles = new T.InstancedMesh(bubGeo, bubMat, bubCount);
+  const bubbles = freeze(new T.InstancedMesh(bubGeo, bubMat, bubCount));
   bubbles.frustumCulled = false;
   group.add(bubbles);
 
@@ -2711,35 +2704,49 @@ export function createHollows() {
   const group = new T.Group();
   group.name = "hollows-set-208m";
 
-  const plumbingMesh = buildPlumbingShell();
+  const plumbingMesh = freeze(buildPlumbingShell());
   const waterTunnel = buildWaterTunnel();
+  freeze(waterTunnel.mesh);
   const valves = buildValveWheels();
   const cavernMesh = buildCavernShell();
   const crystals = buildCrystalInstances();
+  freeze(crystals.mesh);
   const godRays = buildGodRays();
+  freeze(godRays.mesh);
   const minecarts = buildMinecartSystem();
-  const bridgeMesh = buildAbyssBridge();
+  freeze(minecarts.group);
+  const bridgeGeo = buildAbyssBridge();
   const crumbling = buildCrumblingStones();
+  freeze(crumbling.mesh);
   const abyss = buildAbyssLakeAndMist();
+  freeze(abyss.group);
   const ruins = buildAncientRuins();
   const waterfall = buildWaterfallExit();
+  freeze(waterfall.group);
   const particles = buildAtmosphereParticles();
+  freeze(particles.group);
+
+  // Merge 5 static Lambert meshes (cavern shell, trestle tracks, bridge, ruins static, sluice arch) into 1 draw call.
+  const worldParts = [cavernMesh.geometry, minecarts.trackGeo, bridgeGeo, ruins.staticGeo, waterfall.archGeo];
+  const staticWorldGeo = mergeGeometries(worldParts, false);
+  for (const g of worldParts) g.dispose();
+  const staticWorld = freeze(new T.Mesh(staticWorldGeo, cavernMesh.material));
+  staticWorld.name = "hollows-static-world";
 
   group.add(
     plumbingMesh,
     waterTunnel.mesh,
-    cavernMesh,
+    valves.mesh,
+    staticWorld,
     crystals.mesh,
     godRays.mesh,
     minecarts.group,
-    bridgeMesh,
     crumbling.mesh,
     abyss.group,
     ruins.group,
     waterfall.group,
     particles.group,
   );
-  for (const w of valves) group.add(w);
 
   // Replace dynamic PointLights with zero-overhead self-lit spatial glow in the
   // shader so entering/exiting Hollows never triggers a global shader recompile!
@@ -2792,15 +2799,13 @@ export function createHollows() {
     const inPlumb = sd < 56;
     plumbingMesh.visible = inPlumb;
     waterTunnel.mesh.visible = inPlumb;
-    for (let i = 0; i < valves.length; i++) valves[i].visible = inPlumb;
+    valves.mesh.visible = inPlumb;
     const rush = smoothstep(-6, 8, sd) * (1 - smoothstep(28, 42, sd));
     if (inPlumb) {
       waterTunnel.uniforms.uTime.value = st;
       waterTunnel.uniforms.uRush.value = rush;
       waterTunnel.uniforms.uRiderX.value = sx;
-      for (let i = 0; i < valves.length; i++) {
-        valves[i].rotation.x = st * valves[i].userData.spd * (0.45 + rush * 0.85);
-      }
+      valves.update(st, rush);
     }
 
     // Act II: luminous crystal cathedral + volumetric god rays + minecarts

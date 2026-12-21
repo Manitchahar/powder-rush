@@ -122,6 +122,10 @@ sun.shadow.radius = 2;
 const rim = new T.DirectionalLight(0xc6e9ff, 0.94);
 rim.position.set(3, 4, -6);
 const fill = new T.HemisphereLight(0xe6f1ff, 0xb8ceff, 1.66);
+for (const light of [sun, sun.target, rim, fill]) {
+  light.updateMatrix();
+  light.matrixAutoUpdate = false;
+}
 scene.add(sun, sun.target, rim, fill);
 const pivot = new T.Vector3();
 const C_SUN_BASE = new T.Color(0xfff2da),
@@ -191,11 +195,11 @@ let scale = 1,
   scaleHold = 0;
 function resize() {
   camera.aspect = innerWidth / innerHeight;
-  const maxPixels = isCoarse ? 560000 : 1650000;
+  const maxPixels = isCoarse ? 780000 : 1650000;
   const dpr =
     Math.min(
       devicePixelRatio || 1,
-      isCoarse ? 1.15 : 1.5,
+      1.5,
       Math.sqrt(maxPixels / Math.max(1, innerWidth * innerHeight)),
     ) * (isCoarse ? 1 : scale);
   renderer.setPixelRatio(dpr);

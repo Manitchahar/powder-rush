@@ -23,6 +23,7 @@ const TAU = PI * 2;
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 const lerp = (a, b, k) => a + (b - a) * k;
+const freeze = (o) => { o.updateMatrix(); o.matrixAutoUpdate = false; return o; };
 const smoothstep = (e0, e1, v) => {
   const k = clamp((v - e0) / (e1 - e0), 0, 1);
   return k * k * (3 - 2 * k);
@@ -297,32 +298,41 @@ function createFarmlandLayer() {
   const mesh = new T.Mesh(geo, mat);
   mesh.position.set(0, -61, -104);
   mesh.frustumCulled = false;
+  freeze(mesh);
 
-  // Miniature farmhouses, barns & windmills along field edges (1 InstancedMesh).
+  // Merge miniature farmhouses + valley trees into 1 static vertex-colored Mesh (saves 1 draw call + grounded base AO).
   const houseParts = [
-    prepGeo(new T.BoxGeometry(1.4, 0.9, 1.1), 0xf6eedf),
+    prepGeo(new T.BoxGeometry(1.4, 0.9, 1.1), (c, _x, y) => {
+      c.setHex(0xf6eedf).multiplyScalar(y < 0 ? 0.72 : 1.0);
+    }),
     prepGeo(
       new T.ConeGeometry(1.12, 0.75, 4).rotateY(PI / 4).translate(0, 0.82, 0),
       0xc95a3c,
     ),
   ];
   const houseGeo = mergeSafe(houseParts);
-  const houseStdMat = new T.MeshLambertMaterial({
-    vertexColors: true,
-    fog: true,
-  });
+  const treeGeo = prepGeo(
+    new T.OctahedronGeometry(1.0, 0).scale(1.22, 0.85, 1.22),
+    (c, _x, y) => {
+      c.setHex(y > 0.1 ? 0x458038 : 0x1e4323);
+    },
+  );
+  const propParts = [];
+  const bakeProp = (src, mat4, tint) => {
+    const g = src.clone();
+    g.applyMatrix4(mat4);
+    const ca = g.attributes.color;
+    for (let v = 0; v < ca.count; v++) ca.setXYZ(v, ca.getX(v) * tint.r, ca.getY(v) * tint.g, ca.getZ(v) * tint.b);
+    propParts.push(g);
+  };
 
   const rng = makeRng(202612);
-  const houseCount = 72;
-  const houses = new T.InstancedMesh(houseGeo, houseStdMat, houseCount);
-  houses.frustumCulled = false;
   let placed = 0;
-  for (let i = 0; i < 420 && placed < houseCount; i++) {
+  for (let i = 0; i < 420 && placed < 72; i++) {
     const lx = (rng() - 0.5) * 200;
     const lz = (rng() - 0.5) * 290;
     const riverX = sin(lz * 0.021 + 0.4) * 26 + sin(lz * 0.052) * 8;
     if (abs(lx - riverX) < 6.5) continue;
-    // Cluster loosely along the open canyon floor & valley flanks.
     if (abs(lx) > 85 && rng() > 0.35) continue;
     const ridge =
       sin(lx * 0.028 + 0.6) * cos(lz * 0.024 - 0.3) * 3.4 +
@@ -334,38 +344,18 @@ function createFarmlandLayer() {
     _dummy.rotation.set(0, rng() * TAU, 0);
     _dummy.scale.set(sc * (0.9 + rng() * 0.45), sc, sc * (0.85 + rng() * 0.4));
     _dummy.updateMatrix();
-    houses.setMatrixAt(placed, _dummy.matrix);
-    _color.setHex(
-      rng() > 0.35 ? 0xffffff : rng() > 0.5 ? 0xffe4c4 : 0xd8e8f8,
-    );
-    houses.setColorAt(placed, _color);
+    _color.setHex(rng() > 0.35 ? 0xffffff : rng() > 0.5 ? 0xffe4c4 : 0xd8e8f8);
+    bakeProp(houseGeo, _dummy.matrix, _color);
     placed++;
   }
-  houses.count = placed;
-  houses.instanceMatrix.needsUpdate = true;
-  if (houses.instanceColor) houses.instanceColor.needsUpdate = true;
+  houseGeo.dispose();
 
-  // Miniature valley tree clumps (1 InstancedMesh).
-  const treeGeo = prepGeo(
-    new T.OctahedronGeometry(1.0, 0).scale(1.22, 0.85, 1.22),
-    (c, _x, y) => {
-      c.setHex(y > 0.1 ? 0x458038 : 0x26522b);
-    },
-  );
-  const treeMat = new T.MeshLambertMaterial({
-    vertexColors: true,
-    fog: true,
-  });
-  const treeCount = 88;
-  const trees = new T.InstancedMesh(treeGeo, treeMat, treeCount);
-  trees.frustumCulled = false;
   let tPlaced = 0;
-  for (let i = 0; i < 400 && tPlaced < treeCount; i++) {
+  for (let i = 0; i < 400 && tPlaced < 88; i++) {
     const lx = (rng() - 0.5) * 210;
     const lz = (rng() - 0.5) * 300;
     const riverX = sin(lz * 0.021 + 0.4) * 26 + sin(lz * 0.052) * 8;
     const dRiv = abs(lx - riverX);
-    // Favor riverbanks and scatter hedgerow copses across farmland.
     if (dRiv < 4.0) continue;
     if (dRiv > 14 && rng() > 0.42) continue;
     const ridge =
@@ -378,17 +368,23 @@ function createFarmlandLayer() {
     _dummy.rotation.set(0, rng() * TAU, 0);
     _dummy.scale.set(sc * (0.9 + rng() * 0.4), sc, sc * (0.9 + rng() * 0.4));
     _dummy.updateMatrix();
-    trees.setMatrixAt(tPlaced, _dummy.matrix);
     _color.setHex(rng() > 0.4 ? 0xb8e6a0 : rng() > 0.5 ? 0x8cc98a : 0xd6d97e);
-    trees.setColorAt(tPlaced, _color);
+    bakeProp(treeGeo, _dummy.matrix, _color);
     tPlaced++;
   }
-  trees.count = tPlaced;
-  trees.instanceMatrix.needsUpdate = true;
-  if (trees.instanceColor) trees.instanceColor.needsUpdate = true;
+  treeGeo.dispose();
+
+  const valleyProps = freeze(
+    new T.Mesh(
+      mergeSafe(propParts),
+      new T.MeshLambertMaterial({ vertexColors: true, fog: true }),
+    ),
+  );
+  valleyProps.frustumCulled = false;
 
   const group = new T.Group();
-  group.add(mesh, houses, trees);
+  group.add(mesh, valleyProps);
+  freeze(group);
   return { group, uniforms };
 }
 
@@ -499,6 +495,7 @@ function createCloudFloorLayer() {
   mesh.position.set(0, -29, -104);
   mesh.renderOrder = 2;
   mesh.frustumCulled = false;
+  freeze(mesh);
 
   // Translucent misty veil layers at -17 and -45 for luscious aerial perspective.
   const veilParts = [
@@ -537,12 +534,13 @@ function createCloudFloorLayer() {
       }
     `,
   });
-  const veil = new T.Mesh(veilGeo, veilMat);
+  const veil = freeze(new T.Mesh(veilGeo, veilMat));
   veil.renderOrder = 3;
   veil.frustumCulled = false;
 
   const group = new T.Group();
   group.add(mesh, veil);
+  freeze(group);
   return { group, uniforms, veilUniforms };
 }
 
@@ -673,6 +671,7 @@ function createCloudBanksAndTunnel() {
   }
   clouds.instanceMatrix.needsUpdate = true;
   if (clouds.instanceColor) clouds.instanceColor.needsUpdate = true;
+  freeze(clouds);
 
   // Slanted golden sunbeam shafts piercing the Cloud Tunnel skylights (1 draw call).
   const beamParts = [];
@@ -722,12 +721,13 @@ function createCloudBanksAndTunnel() {
       }
     `,
   });
-  const beams = new T.Mesh(beamGeo, beamMat);
+  const beams = freeze(new T.Mesh(beamGeo, beamMat));
   beams.renderOrder = 6;
   beams.frustumCulled = false;
 
   const group = new T.Group();
   group.add(clouds, beams);
+  freeze(group);
   return { group, beams, beamUniforms };
 }
 
@@ -764,9 +764,12 @@ function buildFloatingIslandUnit(rng, radius, depth, hasWindmill, hasCottage, tr
     prepGeo(rockGeo, (c, x, y, z) => {
       const tDown = clamp(-y / depth, 0, 1);
       const band = 0.5 + 0.5 * sin(y * 0.9 + noise3(x, y, z) * 1.8);
+      // Baked crevice AO right beneath the overhanging grass lip + cool deep bottom taper.
+      const lipAO = 0.62 + 0.38 * smoothstep(0.0, 0.24, tDown);
       c.setHex(0x8e7265)
         .lerp(_colorB.setHex(0xb88f74), band * 0.55)
-        .lerp(_colorB.setHex(0x454e6b), smoothstep(0.32, 0.96, tDown) * 0.72);
+        .lerp(_colorB.setHex(0x3a4362), smoothstep(0.28, 0.94, tDown) * 0.78)
+        .multiplyScalar(lipAO);
     }),
   );
   spire.dispose();
@@ -1023,7 +1026,7 @@ function createFloatingIslandsAndWaterfalls() {
     vertexColors: true,
     flatShading: true,
   });
-  const islands = new T.Mesh(islandGeo, islandMat);
+  const islands = freeze(new T.Mesh(islandGeo, islandMat));
   islands.frustumCulled = false;
 
   // Spinning windmill sails (1 InstancedMesh!)
@@ -1031,7 +1034,7 @@ function createFloatingIslandsAndWaterfalls() {
   const sailMat = new T.MeshLambertMaterial({
     vertexColors: true,
   });
-  const windmills = new T.InstancedMesh(sailGeo, sailMat, windmillTransforms.length);
+  const windmills = freeze(new T.InstancedMesh(sailGeo, sailMat, windmillTransforms.length));
   windmills.frustumCulled = false;
 
   // Animated Waterfall Ribbon Shader (1 draw call!)
@@ -1085,7 +1088,7 @@ function createFloatingIslandsAndWaterfalls() {
       }
     `,
   });
-  const waterfalls = new T.Mesh(wfGeo, wfMat);
+  const waterfalls = freeze(new T.Mesh(wfGeo, wfMat));
   waterfalls.renderOrder = 4;
   waterfalls.frustumCulled = false;
 
@@ -1097,12 +1100,13 @@ function createFloatingIslandsAndWaterfalls() {
     opacity: 0.36,
     depthWrite: false,
   });
-  const mist = new T.InstancedMesh(mistGeo, mistMat, mistSeeds.length);
+  const mist = freeze(new T.InstancedMesh(mistGeo, mistMat, mistSeeds.length));
   mist.renderOrder = 5;
   mist.frustumCulled = false;
 
   const group = new T.Group();
   group.add(islands, windmills, waterfalls, mist);
+  freeze(group);
 
   function update(t) {
     // Rotate windmill sails gently
@@ -1343,6 +1347,7 @@ function createFlyingSteamTrain() {
     new T.MeshBasicMaterial({ color: new T.Color(2.2, 1.85, 1.15) }),
   );
   lampBulb.position.set(0, 1.58, -4.88);
+  freeze(lampBulb);
   loco.add(lampBulb);
 
   const beamCone = new T.Mesh(
@@ -1357,6 +1362,7 @@ function createFlyingSteamTrain() {
     }),
   );
   beamCone.position.set(0, 1.58, -4.95);
+  freeze(beamCone);
   loco.add(beamCone);
 
   const cars = [
@@ -1379,7 +1385,7 @@ function createFlyingSteamTrain() {
     opacity: 0.85,
   });
   const ringCount = 10;
-  const liftRings = new T.InstancedMesh(ringGeo, ringMat, ringCount);
+  const liftRings = freeze(new T.InstancedMesh(ringGeo, ringMat, ringCount));
   liftRings.frustumCulled = false;
   trainGroup.add(liftRings);
 
@@ -1407,7 +1413,7 @@ function createFlyingSteamTrain() {
     depthWrite: false,
     blending: T.AdditiveBlending,
   });
-  const skyRails = new T.Mesh(railGeo, railMat);
+  const skyRails = freeze(new T.Mesh(railGeo, railMat));
   skyRails.frustumCulled = false;
   trainGroup.add(skyRails);
 
@@ -1422,10 +1428,11 @@ function createFlyingSteamTrain() {
     emissiveIntensity: 0.18,
   });
   const STEAM_COUNT = 38;
-  const steam = new T.InstancedMesh(steamGeo, steamMat, STEAM_COUNT);
+  const steam = freeze(new T.InstancedMesh(steamGeo, steamMat, STEAM_COUNT));
   steam.renderOrder = 5;
   steam.frustumCulled = false;
   trainGroup.add(steam);
+  freeze(trainGroup);
 
   function update(d, t) {
     // Keep the train majestically pacing alongside the rider in 3/4 view!
@@ -1604,7 +1611,7 @@ function createMigratingBirds() {
   };
   mat.customProgramCacheKey = () => "cloudsea-birds-v2";
 
-  const birds = new T.InstancedMesh(geo, mat, BIRD_COUNT);
+  const birds = freeze(new T.InstancedMesh(geo, mat, BIRD_COUNT));
   birds.frustumCulled = false;
 
   function update(d, t) {
@@ -1819,6 +1826,7 @@ function createStormAndLightning() {
     stormClouds.setMatrixAt(i, stormList[i]);
   }
   stormClouds.instanceMatrix.needsUpdate = true;
+  freeze(stormClouds);
   group.add(stormClouds);
 
   // 3 pre-built jagged branching lightning bolts merged into 1 draw call!
@@ -1855,7 +1863,7 @@ function createStormAndLightning() {
       }
     `,
   });
-  const bolts = new T.Mesh(boltGeo, boltMat);
+  const bolts = freeze(new T.Mesh(boltGeo, boltMat));
   bolts.renderOrder = 8;
   bolts.frustumCulled = false;
   group.add(bolts);
@@ -1902,10 +1910,11 @@ function createStormAndLightning() {
       }
     `,
   });
-  const halos = new T.Mesh(haloGeo, haloMat);
+  const halos = freeze(new T.Mesh(haloGeo, haloMat));
   halos.renderOrder = 7;
   halos.frustumCulled = false;
   group.add(halos);
+  freeze(group);
 
   // Authentic double/triple restrike lightning flicker envelope (crisp full-brightness strikes).
   function boltEnvelope(time, period, offset) {
