@@ -15,27 +15,24 @@ import {
   drops,
   select,
   names,
+  road,
+  grade,
+  slope,
+  zone,
+  span,
 } from "./terrain.js";
 import { createJourney } from "./journey.js";
 import { allNames, titles, relics } from "./routes.js";
 import { createRider } from "./rider.js";
-import { createWorld, road, grade, slope, zone, span } from "./world.js";
 import { effects } from "./effects.js";
 import { atmosphere } from "./sky.js";
-import { createFestival } from "./festival.js";
-import { createFauna } from "./fauna.js";
-import { createDolphins } from "./dolphins.js";
-import { createExpress } from "./express.js";
 import { readChallenge, createCard } from "./challenge.js";
 import { createCollection } from "./collection.js";
 import { createChase } from "./chase.js";
-import { createWildlife } from "./wildlife.js";
 import { createSound } from "./sound.js";
 import { createReplay } from "./replay.js";
 import { createMissions } from "./missions.js";
 import { createPostFX } from "./postfx.js";
-import { createPowerups } from "./powerups.js";
-import { createRivals } from "./rivals.js";
 const $ = (id) => document.getElementById(id),
   clamp = T.MathUtils.clamp,
   mix = T.MathUtils.lerp,
@@ -156,21 +153,27 @@ const warmObject = (obj) => {
   } catch {}
 };
 const classic = new T.Group(),
-  journey = createJourney(scene, { warm: warmObject, isCoarse });
+  journey = createJourney(scene, {
+    warm: warmObject,
+    isCoarse,
+    wantSky: skyUpdate.want,
+  });
 classic.fog = scene.fog;
 scene.add(classic);
 // The opening farm doesn't need any classic slope geometry, riders or crowds.
+// On the hosted site they are a separate download (see SPLIT in build.mjs).
 let world, wildlife, festival, fauna, dolphins, express, powerups, rivals;
+let classicCode = null;
 function loadClassic(){
   if(world)return;
-  world=createWorld(classic,sky);
-  wildlife=createWildlife(classic);
-  festival=createFestival(classic);
-  fauna=createFauna(classic);
-  dolphins=createDolphins(classic);
-  express=createExpress(classic);
-  powerups=createPowerups(classic);
-  rivals=createRivals(classic);
+  if(!SPLIT)classicCode=require("./classic.js");
+  ({world,wildlife,festival,fauna,dolphins,express,powerups,rivals}=classicCode.createClassic(classic,sky));
+}
+// Null when a run can start in this zone now, or a promise while its code downloads.
+function ready(zoneId){
+  if(!SPLIT)return null;
+  if(zoneId>=7)return journey.ready(zoneId-7);
+  return classicCode?null:import("./classic.js").then(m=>{classicCode=m;});
 }
 const rider = createRider(),
   fx = effects(scene),
@@ -188,13 +191,13 @@ let scale = 1,
   scaleHold = 0;
 function resize() {
   camera.aspect = innerWidth / innerHeight;
-  const maxPixels = isCoarse ? 650000 : 1650000;
+  const maxPixels = isCoarse ? 560000 : 1650000;
   const dpr =
     Math.min(
       devicePixelRatio || 1,
-      isCoarse ? 1.25 : 1.5,
+      isCoarse ? 1.15 : 1.5,
       Math.sqrt(maxPixels / Math.max(1, innerWidth * innerHeight)),
-    ) * scale;
+    ) * (isCoarse ? 1 : scale);
   renderer.setPixelRatio(dpr);
   renderer.setSize(innerWidth, innerHeight, false);
   postfx.resize(innerWidth, innerHeight, dpr);
@@ -477,10 +480,28 @@ const tones = [
     $("track").append(i);
     return b;
   });
+// True while the loading cover waits for a world to download.
+let fetching = false;
 function pick(n, keepDaily = false) {
-  if (state !== "menu") return;
+  if (state !== "menu" || fetching) return;
+  const chosen = (n + allNames.length) % allNames.length,
+    job = ready(chosen);
+  if (job) {
+    fetching = true;
+    $("loading").hidden = false;
+    const done = (ok) => {
+      fetching = false;
+      $("loading").hidden = true;
+      if (ok) return pick(n, keepDaily);
+      // No connection: stay in the current world.
+      dailyMode = false;
+      updateDailyUI();
+    };
+    job.then(() => done(true), () => done(false));
+    return;
+  }
   if (!keepDaily) dailyMode = false;
-  startZone = (n + allNames.length) % allNames.length;
+  startZone = chosen;
   select(startZone);
   classic.visible=!adventure;
   hud.run=hud.left=hud.bar=undefined;
@@ -745,6 +766,7 @@ function reset() {
   updateDailyUI();
 }
 function start() {
+  if (fetching) return;
   sound.unlock();
   sound.fx("start");
   if (state !== "menu") reset();
@@ -889,7 +911,7 @@ document.addEventListener("visibilitychange", () => {
   sound.mute(document.hidden || muted);
 });
 addEventListener("keydown", (e) => {
-  if($("atlas").open)return;
+  if($("atlas").open||fetching)return;
   const k = e.code;
   if (state === "menu" && ["ArrowLeft", "ArrowRight"].includes(k) && !e.repeat)
     cycle(k === "ArrowRight" ? 1 : -1);
@@ -1601,7 +1623,7 @@ function tick(ms) {
   const dt = clamp(rawDt, 0.001, 0.05);
   prev = ms;
   frame(dt);
-  if (state === "play") {
+  if (!isCoarse && state === "play") {
     if (scaleHold > 0) {
       scaleHold = Math.max(0, scaleHold - rawDt);
       clock = frames = 0;
@@ -1627,8 +1649,6 @@ function tick(ms) {
   }
   requestAnimationFrame(tick);
 }
-pick(startZone,dailyMode);
-mode("menu");
 if (TEST)
   window.game = {
     path: (a,...args)=>adventure?journey.line(a):path(a,...args),
@@ -1720,29 +1740,37 @@ function open() {
   $("loading").hidden = true;
   if (!TEST || !location.search) requestAnimationFrame(tick);
 }
-if (TEST) {
-  renderer.compile(scene, camera);
-  open();
-} else {
-  // Start every opening shader at once and wait without blocking the page.
-  // Drawing right away would compile them one by one and freeze the phone.
+function boot() {
+  pick(startZone, dailyMode);
+  mode("menu");
+  if (TEST) {
+    renderer.compile(scene, camera);
+    open();
+    runWarm();
+    return;
+  }
+  // Start every opening shader at once, so they compile side by side.
   let shaders;
   try {
     shaders = renderer.compileAsync(scene, camera).catch(() => {});
   } catch {}
-  // Also avoid a black sky while the embedded image decodes.
   const image = (async () => {
     while (!sky.image) await wait(8);
   })();
-  Promise.all([
-    Promise.race([shaders, wait(6000)]),
-    Promise.race([image, wait(800)]),
-  ]).then(open);
+  // Shaders and sky get a short head start. Then the first frame draws in any case,
+  // and the panorama fades in over the plain sky when it arrives.
+  Promise.race([Promise.all([shaders, image]), wait(300)]).then(open);
+  if (typeof requestIdleCallback === "function")
+    requestIdleCallback(runWarm, { timeout: 1200 });
+  else setTimeout(runWarm, 180);
 }
-if (TEST) {
-  runWarm();
-} else if (typeof requestIdleCallback === "function") {
-  requestIdleCallback(runWarm, { timeout: 1200 });
-} else {
-  setTimeout(runWarm, 180);
-}
+// The opening farm is always here. Links to other worlds wait for their download, and
+// fall back to the farm when it fails.
+const opening = ready(startZone);
+if (opening)
+  opening.then(boot, () => {
+    startZone = 7;
+    dailyMode = false;
+    boot();
+  });
+else boot();

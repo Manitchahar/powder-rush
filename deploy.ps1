@@ -8,17 +8,33 @@ $local = 'D:\Storage\Caches\npm\_npx\c943b712072b77c4\node_modules\.bin\wrangler
 function Invoke-Wrangler {
     if (Test-Path -LiteralPath $local) { & $local @args } else { npx.cmd --yes $version @args }
 }
-$game = Join-Path $PSScriptRoot 'index.html'
 $project = 'powder-rush'
 $stage = Join-Path $PSScriptRoot 'publish'
-if (!(Test-Path -LiteralPath $stage)) { New-Item -ItemType Directory -Path $stage | Out-Null }
+if (!(Test-Path -LiteralPath $stage)) { throw 'Missing publish directory. Run node build.mjs first.' }
 if ((Get-Item -LiteralPath $stage).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected publish directory link.' }
-$unexpected = Get-ChildItem -LiteralPath $stage -Force | Where-Object { $_.Name -ne 'index.html' -or $_.PSIsContainer -or ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) }
-if ($unexpected) { throw 'Unexpected files in publish directory.' }
-Copy-Item -LiteralPath $game -Destination (Join-Path $stage 'index.html')
-$hash = (Get-FileHash -LiteralPath $game).Hash
-if ((Get-FileHash -LiteralPath (Join-Path $stage 'index.html')).Hash -ne $hash) { throw 'File verification failed.' }
-if ($CheckOnly) { Write-Output 'Verified the standalone game. No upload requested.'; return }
+$top = Get-ChildItem -LiteralPath $stage -Force
+foreach ($item in $top) {
+    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Unexpected symlink in publish: $($item.Name)" }
+    if ($item.PSIsContainer) {
+        if ($item.Name -ne 'assets') { throw "Unexpected directory in publish: $($item.Name)" }
+        $nested = Get-ChildItem -LiteralPath $item.FullName -Force -Recurse
+        foreach ($sub in $nested) {
+            if ($sub.PSIsContainer -or ($sub.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                throw "Unexpected entry in publish/assets: $($sub.FullName)"
+            }
+        }
+    } elseif ($item.Name -notin @('index.html', '_headers')) {
+        throw "Unexpected file in publish: $($item.Name)"
+    }
+}
+$entry = Join-Path $stage 'index.html'
+$headers = Join-Path $stage '_headers'
+$assets = Join-Path $stage 'assets'
+if (!(Test-Path -LiteralPath $entry) -or !(Test-Path -LiteralPath $headers) -or !(Test-Path -LiteralPath $assets)) {
+    throw 'Incomplete publish directory. Run node build.mjs first.'
+}
+$hash = (Get-FileHash -LiteralPath $entry).Hash
+if ($CheckOnly) { Write-Output "Verified publish bundle ($hash). No upload requested."; return }
 $account = Invoke-Wrangler whoami
 if ($LASTEXITCODE -ne 0 -or ($account -match 'not authenticated')) {
     Invoke-Wrangler login --use-keyring --scopes account:read user:read workers_scripts:write
@@ -27,7 +43,8 @@ if ($LASTEXITCODE -ne 0 -or ($account -match 'not authenticated')) {
 $output = Invoke-Wrangler deploy --assets ./publish --name $project --compatibility-date 2026-01-01 | Tee-Object -Variable lines
 $output
 if ($LASTEXITCODE -ne 0) { throw 'Cloudflare upload failed.' }
-$url = [regex]::Match(($lines -join ' '),'https://[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev').Value
+$text = $lines -join ' '
+$url = [regex]::Match($text,'https://[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev').Value
 if (!$url) { throw 'Deployment finished but Wrangler did not report a URL. Check the dashboard.' }
 $client = New-Object System.Net.WebClient
 try {
@@ -35,7 +52,7 @@ try {
         try {
             $bytes = $client.DownloadData($url)
             $remote = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes)).Replace('-','')
-            if ($remote -eq $hash) { Write-Output "Verified the live game at $url"; return }
+            if ($remote -eq $hash) { Write-Output "Verified the live game at $url (SHA-256: $remote)"; return }
         } catch { Write-Verbose $_ }
         Start-Sleep -Seconds 3
     }

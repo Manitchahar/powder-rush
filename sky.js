@@ -1,12 +1,47 @@
 import * as T from "three";
 
+// Eases a panorama in once its image has arrived. An image that is there from the
+// first frame shows at once.
+function reveal() {
+  let from;
+  return (texture, t) => {
+    if (!texture?.image) {
+      from = Infinity;
+      return 0;
+    }
+    if (!SPLIT || from === undefined) from = -1;
+    else if (from === Infinity) from = t;
+    return T.MathUtils.smoothstep(t - from, 0, 0.4);
+  };
+}
+
 export function atmosphere(scene, sky) {
-  const desert = new T.TextureLoader().load(SAND),
-    ocean = new T.TextureLoader().load(OCEAN);
-  desert.colorSpace = ocean.colorSpace = T.SRGBColorSpace;
+  // Shows through in the lava sky until the desert panorama arrives.
+  const plain = new T.DataTexture(new Uint8Array([214, 160, 132, 255]), 1, 1);
+  plain.colorSpace = T.SRGBColorSpace;
+  plain.needsUpdate = true;
+  let desert, ocean;
+  function load(url) {
+    const texture = new T.TextureLoader().load(url);
+    texture.colorSpace = T.SRGBColorSpace;
+    return texture;
+  }
+  // The desert and sea panoramas only download when a world needs them.
+  function want(kind) {
+    if (kind === "hot") desert ??= load(SAND);
+    else ocean ??= load(OCEAN);
+  }
+  if (!SPLIT) {
+    want("hot");
+    want("wet");
+  }
+  const skyIn = reveal(),
+    sandIn = reveal(),
+    seaIn = reveal();
   const uniforms = {
-    sand: { value: desert },
-    sea: { value: ocean },
+    sand: { value: plain },
+    sea: { value: plain },
+    ready: { value: 0 },
     hot: { value: 0 },
     wet: { value: 0 },
     ember: { value: 0 },
@@ -31,7 +66,7 @@ export function atmosphere(scene, sky) {
      gl_Position=vec4(position.xy,1.,1.);
     }`,
       fragmentShader: `
-   uniform sampler2D uSky,sand,sea; uniform float hot,wet,ember,bloom;
+   uniform sampler2D uSky,sand,sea; uniform float hot,wet,ember,bloom,ready;
    uniform float night, dusk, time;
    varying vec2 p;
    float hash(vec2 q){return fract(58.398*fract(dot(fract(q*vec2(.1031,.1137)),vec2(42.56,52.32))));}
@@ -42,6 +77,12 @@ export function atmosphere(scene, sky) {
     float lum=0.;
     if(baseW>.001 || bloom>.001){
       rawSky=texture2D(uSky,p).rgb;
+      if(ready<1.){
+        // Average linear colours of sky.webp, for the moments before it has arrived.
+        vec3 soft=mix(vec3(0.144,0.539,0.884),vec3(0.019,0.165,0.644),smoothstep(.42,.9,p.y));
+        soft=mix(vec3(0.324,0.439,0.826),soft,smoothstep(.3,.46,p.y));
+        rawSky=mix(soft,rawSky,ready);
+      }
       lum=dot(rawSky,vec3(.299,.587,.114));
     }
 
@@ -260,16 +301,24 @@ export function atmosphere(scene, sky) {
   bg.renderOrder = -1000;
   bg.frustumCulled = false;
   scene.add(bg);
-  return (t, night, dusk, hot, wet, ember, bloom) => {
+  function update(t, night, dusk, hot, wet, ember, bloom) {
+    if (hot > 0.01 || ember > 0.01) want("hot");
+    if (wet > 0.01) want("wet");
+    if (desert?.image) uniforms.sand.value = desert;
+    if (ocean?.image) uniforms.sea.value = ocean;
+    uniforms.ready.value = skyIn(sky, t);
     uniforms.ember.value = ember;
     uniforms.bloom.value = bloom;
-    uniforms.hot.value = hot;
-    uniforms.wet.value = wet;
+    // The mountain sky fills in for a panorama that is still on its way.
+    uniforms.hot.value = hot * sandIn(desert, t);
+    uniforms.wet.value = wet * seaIn(ocean, t);
     sky.updateMatrix();
     uniforms.time.value = t;
     uniforms.night.value = night;
     uniforms.dusk.value = dusk;
-  };
+  }
+  update.want = want;
+  return update;
 }
 
 export function glacial(material, sky, amount) {

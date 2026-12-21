@@ -3,18 +3,42 @@ import {prop} from "./props.js";
 import {chapter} from "./terrain.js";
 import {modeFor,altitude,course} from "./routes.js";
 import {createFarm} from "./farm.js";
-import {createHouse} from "./house.js";
-import {createHollows} from "./hollows.js";
-import {createAbyss} from "./abyss.js";
-import {createCloudsea} from "./cloudsea.js";
-import {createCityRide} from "./cityrides.js";
-import {createWildRide} from "./wildrides.js";
-import {createFunRide} from "./funrides.js";
-import {createDreamRide} from "./dreamrides.js";
-import {createLegends} from "./legends.js";
 
-const story=[createFarm,createHouse,createHollows,createAbyss,createCloudsea];
-const detours=[createCityRide,createWildRide,createFunRide,createDreamRide];
+// Every world except the opening farm is a separate download on the hosted site (SPLIT).
+// The single-file builds bundle the same modules and load them synchronously, because
+// require() of a bundled module returns at once. Slots 0-4 are the story worlds, 5-8 the
+// detour packs of five worlds each, and 9 the relics.
+const LEGENDS=9;
+const parts=SPLIT?[
+ null,
+ ()=>import("./house.js"),()=>import("./hollows.js"),()=>import("./abyss.js"),()=>import("./cloudsea.js"),
+ ()=>import("./cityrides.js"),()=>import("./wildrides.js"),()=>import("./funrides.js"),()=>import("./dreamrides.js"),
+ ()=>import("./legends.js")
+]:[
+ null,
+ ()=>require("./house.js"),()=>require("./hollows.js"),()=>require("./abyss.js"),()=>require("./cloudsea.js"),
+ ()=>require("./cityrides.js"),()=>require("./wildrides.js"),()=>require("./funrides.js"),()=>require("./dreamrides.js"),
+ ()=>require("./legends.js")
+];
+const makers=[createFarm],pending=[];
+// Each part exports one create function.
+const install=(slot,m)=>{makers[slot]=Object.values(m).find(f=>typeof f==="function");};
+const slotOf=id=>id<5?id:4+Math.floor(id/5);
+// Returns null when the part is ready, or a promise while it downloads.
+function load(slot){
+ if(makers[slot])return null;
+ if(!SPLIT){install(slot,parts[slot]());return null;}
+ if(!pending[slot]){
+  const job=pending[slot]=parts[slot]().then(m=>install(slot,m));
+  // After a network error, wait a moment before the next request.
+  job.catch(()=>setTimeout(()=>{pending[slot]=null;},1500));
+ }
+ return pending[slot];
+}
+function whenLoaded(slot,done,failed=()=>{}){
+ const job=load(slot);
+ if(job)job.then(done,failed);else done();
+}
 const floors=[0xe9ad61,0xc27a42,0x454065,0x44c7cd,0x8fc6ff,0x54627c,0x8b8480,0xdbe5ff,0x325796,0x23b6ce,0xad8b4d,0x80ad3b,0xbfeaff,0x57342e,0xd68955,0xff898a,0x924b29,0x56cbbb,0x5a333e,0x5879a3,0x566083,0x9298b1,0x8341ba,0xa7622e,0xe2b17e];
 const sounds=[0,3,4,2,0,0,3,3,3,2,6,6,4,5,1,0,6,0,4,3,4,4,6,1,2];
 const hazards=["barrier","barrier","crystal","buoy","crystal","barrier","barrier","barrier","buoy","buoy","boulder","stump","crystal","lavarock","cactus","barrier","barrier","barrier","puff","chimney","lavarock","lavarock","puff","barrier","buoy"];
@@ -122,16 +146,22 @@ function singleLane(d,n,seed,id){
 export function createJourney(scene,opts={}){
  const isCoarse=opts.isCoarse??(typeof matchMedia==="function"&&matchMedia("(pointer: coarse)").matches);
  const warm=opts.warm??null;
+ // Tells the sky which extra panorama ("wet" or "hot") the next world needs.
+ const wantSky=opts.wantSky??(()=>{});
  const root=new T.Group();scene.add(root);root.visible=false;
  const coinPool=createCoinPool();
  const clock={value:0}, pool=new Map(), mats=new Map(), warmed=new Set();
  let legends=null;
  const legendRoot=new T.Group();root.add(legendRoot);
- const ensureLegends=()=>legends??=createLegends(legendRoot);
+ // Null until the relic code has arrived. The run goes on without the models until then.
+ const ensureLegends=()=>{
+   if(!legends&&!load(LEGENDS))legends=makers[LEGENDS](legendRoot);
+   return legends;
+ };
  // Builds one relic (or the wings / submersible of a flying world) in idle time and
  // starts its shaders. animate() then sets the real state before the next frame.
  function primeLegends(item,mode){
-   ensureLegends().update(0,0,0,0,0,-1,0,item,mode);
+   ensureLegends()?.update(0,0,0,0,0,-1,0,item,mode);
    warm?.(legendRoot);
  }
  const apron=new T.Mesh(new T.PlaneGeometry(12.2,12).rotateX(-Math.PI/2).translate(0,0,6),roadMaterial(0,clock));
@@ -144,7 +174,7 @@ export function createJourney(scene,opts={}){
  const hoopGeo=new T.TorusGeometry(1.94,.095,7,28);
  const nextColor=new T.Color();
  const itemScratch={id:0,x:0,y:0,s:0,z:0};
- let seed=0,n=0,kit=-1,powerLeft=0,chain=0;
+ let seed=0,n=0,kit=-1,powerLeft=0,chain=0,late=0;
  let here=null,behind=null,next=null,lastDetour=-1;
  const maxSets=isCoarse?4:6;
  function getRoadMat(id){
@@ -154,7 +184,8 @@ export function createJourney(scene,opts={}){
  }
  function prepare(id,prewarm=false){
    if(!pool.has(id)){
-     const place=id<5?story[id]():detours[Math.floor(id/5)-1](id%5);
+     load(slotOf(id));
+     const place=makers[slotOf(id)](id%5);
      pool.set(id,place);
      for(const [key,p] of pool){
        if(pool.size<=maxSets)break;
@@ -174,6 +205,8 @@ export function createJourney(scene,opts={}){
    }
  }
  function acquire(id){
+   // A world that follows itself (see detain) needs a second copy. release() frees the first.
+   if(here&&pool.get(id)===here.place)pool.delete(id);
    prepare(id,false);
    const place=pool.get(id);pool.delete(id);pool.set(id,place);
    place.reset?.();
@@ -254,7 +287,7 @@ export function createJourney(scene,opts={}){
      const height=mode?altitude(d,index):.89;
      coin(d,line(d),height);
    }
-   const nextId=nextWorld(id,index);
+   const nextId=nextWorld(id,index-late);
    const special=relic?{id:index===0?(id===0?0:id===3?2:id===4?1:id%8):(seed+Math.floor(index/3)*5)%8,x:line(104),y:mode?altitude(104,index):1.33,s:base+104}:null;
    const coinMesh=coinPool.take(coins.length);
    group.add(coinMesh);
@@ -266,6 +299,7 @@ export function createJourney(scene,opts={}){
    root.remove(set.group);
    set.group.clear();
    coinPool.give(set.coinMesh);
+   if(pool.get(set.id)!==set.place)set.place.dispose?.();
    set.targets.length=set.coins.length=0;
  }
  // Writes only the coins in view, packed from slot 0. Nothing is allocated here.
@@ -298,10 +332,44 @@ export function createJourney(scene,opts={}){
    behind=here=next=null;
    legends?.reset();root.visible=id>=0;
    kit=lastDetour=-1;
-   n=powerLeft=chain=0;seed=runSeed;
+   n=powerLeft=chain=late=0;seed=runSeed;
    if(!root.visible)return;
    if(id>=5)lastDetour=id;
    here=newSet(id,0);
+ }
+ // Resolves when a run can start in this world. Null means it can start now.
+ function ready(id){
+   sky(id);
+   const jobs=[load(slotOf(id)),modeFor(id)?load(LEGENDS):null].filter(Boolean);
+   return jobs.length?Promise.all(jobs):null;
+ }
+ function sky(id){
+   if(SEA.includes(id)||SKY_WORLDS.includes(id))wantSky("wet");
+   if(LAVA.includes(id))wantSky("hot");
+ }
+ // Downloads the next world, then builds it and compiles its shaders in idle time.
+ function prefetch(set){
+   const target=set.nextId,mode=modeFor(target);
+   const waiting=()=>here===set&&!next&&set.nextId===target;
+   set.prepped=true;
+   sky(target);
+   whenLoaded(slotOf(target),()=>scheduleIdle(()=>{if(waiting())prepare(target,true);}),
+     ()=>setTimeout(()=>{set.prepped=false;},1600));
+   if(mode)whenLoaded(LEGENDS,()=>scheduleIdle(()=>{if(here===set)primeLegends(null,mode);}));
+ }
+ // The connection was too slow. Ride one more world that is already here, then go on to
+ // the planned one. The run never stops to wait.
+ function detain(set){
+   const owed=set.nextId;
+   const ids=floors.map((_,id)=>id).filter(id=>id!==set.id&&makers[slotOf(id)]&&(!modeFor(id)||makers[LEGENDS]));
+   set.nextId=ids.length?ids[(seed+n)%ids.length]:set.id;
+   late++;
+   return owed;
+ }
+ function addNext(){
+   const owed=load(slotOf(here.nextId))?detain(here):-1;
+   next=newSet(here.nextId,n+1);
+   if(owed>=0)next.nextId=owed;
  }
  function advance(s,x,dt){
    for(const e of here.targets)if(e.rest!==undefined){
@@ -313,27 +381,19 @@ export function createJourney(scene,opts={}){
      if(!powerLeft)kit=-1;
    }
    const d=s-here.base;
-   // Prepare and asynchronously compile the single upcoming world early.
-   if(!here.prepped && !next && d>30){
-     const active=here, target=here.nextId;
-     here.prepped=true;
-     scheduleIdle(()=>{if(here===active && !next)prepare(target,true);});
-     const mode=modeFor(target);
-     if(mode)scheduleIdle(()=>{if(here===active)primeLegends(null,mode);});
-   }
-   // Build only this chapter's relic, just before it comes into view.
-   if(!here.prepLeg && here.special && d>12){
+   // Fetch, prepare and asynchronously compile the single upcoming world early.
+   if(!here.prepped && !next && d>15)prefetch(here);
+   // Build only this chapter's relic, just before it comes into view at d=24.
+   if(!here.prepLeg && here.special && d>16){
      const active=here;
      here.prepLeg=true;
-     scheduleIdle(()=>{if(here===active&&here.special)primeLegends({...here.special,z:-RELIC_VIEW},"");});
+     whenLoaded(LEGENDS,()=>scheduleIdle(()=>{if(here===active&&here.special)primeLegends({...here.special,z:-RELIC_VIEW},"");}));
    }
    // Two full worlds are only in the scene for the 56 m around a boundary.
    if(behind&&d>4){release(behind);behind=null;}
-   if(d>=156&&!next){
-     next=newSet(here.nextId,n+1);
-   }
+   if(d>=156&&!next)addNext();
    if(s>=here.base+chapter){
-     if(!next)next=newSet(here.nextId,n+1);
+     if(!next)addNext();
      if(here.nextId>=5)lastDetour=here.nextId;
      behind=here;here=next;next=null;n++;chain=0;
      here.group.scale.y=1;
@@ -407,7 +467,7 @@ export function createJourney(scene,opts={}){
    behind=here=next=null;root.visible=false;
    coinPool.dispose();
  }
- return {reset,advance,animate,take,lighting,dispose,
+ return {ready,reset,advance,animate,take,lighting,dispose,
   get id(){return here?.id??-1},get active(){return root.visible},get mode(){return here?.mode??""},get index(){return n},
   get nextId(){return here?.nextId??0},get choices(){return here?[here.nextId,here.nextId]:[]},get selected(){return -1},get power(){return kit},get life(){return powerLeft/5.5},
   get audio(){return sounds[here.id]},get targets(){return here.targets},get chain(){return chain},ring(){return ++chain},
